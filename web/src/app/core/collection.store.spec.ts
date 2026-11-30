@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { describe, expect, it, vi } from 'vitest';
-import { of, delay } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { of, delay, ReplaySubject, throwError } from 'rxjs';
 
 import { ApiService } from './api.service';
 import { remainingLimits } from './daily-limits';
@@ -305,5 +305,122 @@ describe('CollectionStore.load() concurrent requests (L-028)', () => {
     // This pins the current implementation's promise-sharing behaviour; it is
     // not L-028's contract (a distinct-but-equivalent promise is also correct).
     expect(p1).toBe(p2);
+  });
+});
+
+describe('CollectionStore.applyServerCard during a load (spec 026)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  function makeApi() {
+    return {
+      getCollection: vi.fn(),
+      getCards: vi.fn(),
+      getNote: vi.fn(),
+      getNotes: vi.fn(),
+      patchNote: vi.fn(),
+      patchCard: vi.fn(),
+      patchDeck: vi.fn(),
+      patchCollection: vi.fn(),
+      postReview: vi.fn(),
+      send: vi.fn(() => of({})),
+    };
+  }
+
+  function bundle(coll: Collection = collection({ lastUnburyDay: Number.MAX_SAFE_INTEGER })) {
+    return {
+      collection: coll,
+      notetypes: [],
+      decks: [deck()],
+      deckoptions: [deckOptions()],
+    };
+  }
+
+  function setup() {
+    const api = makeApi();
+    TestBed.configureTestingModule({
+      providers: [CollectionStore, { provide: ApiService, useValue: api }],
+    });
+    return { api, store: TestBed.inject(CollectionStore) };
+  }
+
+  it('(a) an ack newer than the fetched card overlays it', async () => {
+    const { api, store } = setup();
+    api.getCollection.mockReturnValueOnce(of(bundle()));
+    const subj = new ReplaySubject<Card[]>(1); // Replay: a late subscriber still gets it
+    api.getCards.mockReturnValueOnce(subj);
+    const p = store.load();
+    store.applyServerCard(card({ id: 'c1', modified: 200, due: 999 }));
+    subj.next([card({ id: 'c1', modified: 100, due: 5 })]);
+    subj.complete();
+    await p;
+    expect(store.cards().find((c) => c.id === 'c1')?.due).toBe(999);
+  });
+
+  it('(b) a fetched card newer than the ack is kept', async () => {
+    const { api, store } = setup();
+    api.getCollection.mockReturnValueOnce(of(bundle()));
+    const subj = new ReplaySubject<Card[]>(1);
+    api.getCards.mockReturnValueOnce(subj);
+    const p = store.load();
+    store.applyServerCard(card({ id: 'c1', modified: 200, due: 999 }));
+    subj.next([card({ id: 'c1', modified: 300, due: 5 })]);
+    subj.complete();
+    await p;
+    expect(store.cards().find((c) => c.id === 'c1')?.due).toBe(5);
+  });
+
+  it('(c) on a modified tie the fetched card wins', async () => {
+    const { api, store } = setup();
+    api.getCollection.mockReturnValueOnce(of(bundle()));
+    const subj = new ReplaySubject<Card[]>(1);
+    api.getCards.mockReturnValueOnce(subj);
+    const p = store.load();
+    store.applyServerCard(card({ id: 'c1', modified: 200, due: 999 }));
+    subj.next([card({ id: 'c1', modified: 200, due: 5 })]);
+    subj.complete();
+    await p;
+    expect(store.cards().find((c) => c.id === 'c1')?.due).toBe(5);
+  });
+
+  it('(d) the ack map is cleared after a failed load and after a successful one', async () => {
+    const { api, store } = setup();
+    // Load 1: ok. Load 2: getCollection fails, so getCards is never called.
+    // Load 3: ok, with nothing acked.
+    api.getCollection
+      .mockReturnValueOnce(of(bundle()))
+      .mockReturnValueOnce(throwError(() => new Error('boom')))
+      .mockReturnValueOnce(of(bundle()));
+    api.getCards
+      .mockReturnValueOnce(of([card({ id: 'c1', modified: 100, due: 5 })]))
+      .mockReturnValueOnce(of([card({ id: 'c1', modified: 150, due: 7 })]));
+
+    await store.load();
+
+    const p2 = store.load();
+    store.applyServerCard(card({ id: 'c1', modified: 200, due: 999 }));
+    await p2;
+    expect(store.cards().find((c) => c.id === 'c1')?.due).toBe(999);
+    expect(store.error()).not.toBeNull();
+
+    await store.load();
+    expect(store.cards().find((c) => c.id === 'c1')?.due).toBe(7);
+  });
+
+  it('(e) the overlay runs before unburyForNewDay, so an overlaid buried card is unburied', async () => {
+    const { api, store } = setup();
+    api.getCollection.mockReturnValueOnce(of(bundle(collection({ lastUnburyDay: -1 }))));
+    const subj = new ReplaySubject<Card[]>(1);
+    api.getCards.mockReturnValueOnce(subj);
+    const p = store.load();
+    store.applyServerCard(card({ id: 'c1', modified: 200, queue: 'schedBuried', type: 'review' }));
+    subj.next([card({ id: 'c1', modified: 100, queue: 'review', type: 'review' })]);
+    subj.complete();
+    await p;
+    expect(store.cards().find((c) => c.id === 'c1')?.queue).toBe('review');
   });
 });

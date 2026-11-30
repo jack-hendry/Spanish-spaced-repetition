@@ -456,6 +456,38 @@ notification, only an absence.
 **What no cadence fixes:** a review lost *in flight* never reaches Fly, so no
 backup interval recovers it — Phase 3's residual risk.
 
+**AD-028 — The backup workflow wakes production with an anonymous HTTP request
+and never stops it; CI's Fly token holds no machine permission.**
+(`archive/2026-09-18-022-backup-and-restore` Steps 6c/7, user decision,
+2026-09-18; amends A11)
+`fly machine start` and `fly machine stop` both require a **machine lease**,
+and the narrow `ssh`-scoped token from Step 5 cannot take one — it
+authenticates fine (`fly machine list` works) and then fails
+`failed to obtain lease: ... unauthorized`. The three ways out were a deploy
+token, an org token, or dropping the lease requirement. **Chosen: drop it.**
+`backup.yml` now wakes the machine with `curl -f .../api/health` -- `fly.toml`'s
+`auto_start_machines = true` / `min_machines_running = 0` means any HTTP request
+wakes it, and `GET /api/health` is this app's one deliberately anonymous route
+(AD-015) -- and has **no stop step at all**. The workflow contains no
+`fly machine` call.
+
+What was gained: CI's secret needs no machine scope, so its blast radius
+*shrank* rather than grew -- the same reasoning as pinning the `setup-flyctl`
+action to a SHA. What was paid: the machine's end state is **inferred from
+measured auto-stop behaviour, not commanded**. Measured twice -- 539s after an
+`sftp`-only wake (Step 6), and 413s after the scheduled run of
+2026-09-18T12:05Z (Step 19, read from the machine's own event log:
+`start` 12:05:49Z, `exit requested_stop=true` 12:12:42Z). Operative claim:
+"Fly reclaims it in well under 15 minutes", never a constant.
+
+**This is a third accepted silent-failure mode, alongside AD-027's two:** if
+Fly changes its auto-stop policy the machine stays up and nothing here notices
+-- auto-stop is Fly's behaviour, not something CI can test. The cost if it
+happens is idle-machine time, not lost data. If an explicitly commanded stop is
+ever wanted, the replacement is a **deploy** token (`fly tokens create deploy`),
+which must first be shown to permit `fly ssh sftp` -- the pull script depends
+on it.
+
 **AD-031 — The `FileStore` in-flight-write fix shipped inside spec 024, not as
 its own spec.** (`specs/archive/2026-10-15-024-cross-device-safety` Step 8 + `## Discovered`, user
 decisions 2026-10-11 and 2026-10-14)

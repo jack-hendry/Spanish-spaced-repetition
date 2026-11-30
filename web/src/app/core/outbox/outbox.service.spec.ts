@@ -848,3 +848,70 @@ describe('OutboxService', () => {
     vi.useFakeTimers();
   });
 });
+
+describe('ack handler (spec 026)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    localStorage.clear();
+    vi.useRealTimers();
+  });
+
+  it('passes each 2xx response to the ack handler, after removing the op', async () => {
+    vi.useRealTimers();
+
+    const { service, send } = setup();
+    send.mockImplementationOnce(() => of({ id: 'r1' }));
+    send.mockImplementationOnce(() => of({ id: 'r2' }));
+
+    const seen: unknown[] = [];
+    service.setAckHandler((op, response) => {
+      seen.push([op.id, response, service.pending().length]);
+    });
+
+    service.enqueue({ id: 'op1', method: 'POST', path: '/review', body: { a: 1 } });
+    service.enqueue({ id: 'op2', method: 'POST', path: '/review', body: { b: 2 } });
+    void service.drain();
+    // Boot drain's .finally() settles a microtask late, so drain() can resolve early.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(seen).toEqual([
+      ['op1', { id: 'r1' }, 1],
+      ['op2', { id: 'r2' }, 0],
+    ]);
+
+    vi.useFakeTimers();
+  });
+
+  it('a throwing ack handler does not stall or charge the next op', async () => {
+    vi.useRealTimers();
+
+    const { service, send } = setup();
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    let calls = 0;
+    const attemptsSeen: number[] = [];
+    service.setAckHandler((op) => {
+      calls++;
+      if (calls === 1) throw new Error('ack boom');
+      attemptsSeen.push(op.attempts);
+    });
+
+    service.enqueue({ id: 'op1', method: 'POST', path: '/review', body: { a: 1 } });
+    service.enqueue({ id: 'op2', method: 'POST', path: '/review', body: { b: 2 } });
+    void service.drain();
+    // Boot drain's .finally() settles a microtask late, so drain() can resolve early.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(service.pending()).toEqual([]);
+    expect(service.status()).toBe('idle');
+    expect(attemptsSeen).toEqual([0]);
+    expect(consoleError).toHaveBeenCalledWith('outbox ack handler failed', expect.any(Error));
+
+    consoleError.mockRestore();
+    vi.useFakeTimers();
+  });
+});

@@ -63,3 +63,7 @@ export type ConflictHandler = (
   body: unknown,
   pass: number,
 ) => Promise<ConflictOutcome>;
+
+/** Spec 026 D1: called synchronously after a 2xx removes `op` from
+ *  `pending`, with the response body. Errors are caught by the outbox. */
+export type AckHandler = (op: OutboxOp, response: unknown) => void;

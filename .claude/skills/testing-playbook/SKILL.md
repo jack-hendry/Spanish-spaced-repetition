@@ -123,3 +123,17 @@ off every send count. Return `lastUnburyDay: Number.MAX_SAFE_INTEGER` from the
 fake `getCollection`, make every fake `send` answer non-target paths with
 `of({})`, and assert the paths the fake actually saw, so a regression shows up
 instead of hiding. `conflict-drain.spec.ts` is the worked example.
+
+### 2026-10-18 — `await outbox.drain()` right after `enqueue` on a fresh `OutboxService` can resolve before your ops send
+
+(`specs/archive/2026-10-18-026-drain-reload-reserve`, Step 2)
+The constructor starts a boot drain, and `enqueue` starts or chains onto one.
+In `outbox.service.spec.ts`, two tests that called `setup()`, enqueued two ops
+and then `await service.drain()` saw `drain()` resolve with op 2 still pending.
+The cause was coalescing onto the in-flight `drainPromise` (observed with a
+debug log, not traced to the line). The spec-025 harness in
+`conflict-drain.spec.ts` does not hit this, because it seeds `localStorage`
+*before* `setup()` and the boot drain sends everything. If you enqueue after
+construction, use the file's real-timer settle
+(`await new Promise((r) => setTimeout(r, 10))`) and assert `pending()` is empty,
+so an early resolve fails loudly instead of passing on a half-drained queue.

@@ -3,7 +3,7 @@ import { lastValueFrom, timeout } from 'rxjs';
 
 import { ApiService } from '../api.service';
 import { backoffMs, classify, OUTBOX_KEY, parseState, REQUEST_TIMEOUT_MS } from './outbox-ops';
-import type { ConflictHandler, OutboxOp, OutboxState } from './outbox-types';
+import type { AckHandler, ConflictHandler, OutboxOp, OutboxState } from './outbox-types';
 
 @Injectable({ providedIn: 'root' })
 export class OutboxService {
@@ -19,6 +19,7 @@ export class OutboxService {
 
   private drainPromise: Promise<void> | null = null;
   private conflictHandler: ConflictHandler | null = null;
+  private ackHandler: AckHandler | null = null;
   /** Incremented once per `_runDrain()`; passed to the conflict handler. */
   private drainPass = 0;
 
@@ -110,12 +111,19 @@ export class OutboxService {
       this.status.set('draining');
 
       try {
-        await lastValueFrom(
+        const response = await lastValueFrom(
           this.api.send(op.method, op.path, op.body).pipe(timeout(REQUEST_TIMEOUT_MS)),
         );
         // Success: remove the op and continue
         this.pending.update((ops) => ops.slice(1));
         this.persist();
+        // Spec 026 D1: synchronous, and isolated so a throw is never
+        // classified as a retry against the next op.
+        try {
+          this.ackHandler?.(op, response);
+        } catch (ackErr) {
+          console.error('outbox ack handler failed', ackErr);
+        }
       } catch (err) {
         const errObj = err as Record<string, unknown>;
         const rawStatus = errObj['status'];
@@ -219,6 +227,11 @@ export class OutboxService {
    */
   setConflictHandler(h: ConflictHandler): void {
     this.conflictHandler = h;
+  }
+
+  /** Register the ack handler (spec 026). Called by CollectionStore. */
+  setAckHandler(h: AckHandler): void {
+    this.ackHandler = h;
   }
 
   /**

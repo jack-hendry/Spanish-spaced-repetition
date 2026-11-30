@@ -4,8 +4,9 @@ import { of, throwError, type Observable } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiService } from '../api.service';
-import { CollectionStore } from '../collection.store';
+import { CollectionStore, todayNumber } from '../collection.store';
 import type { Card, Collection, Deck, DeckOptions, RevlogEntry } from '../models';
+import { StudyQueueService } from '../study-queue.service';
 import { ConflictResolver } from './conflict-resolver';
 import { OUTBOX_KEY } from './outbox-ops';
 import { OutboxService } from './outbox.service';
@@ -175,6 +176,57 @@ function setup(send: Send, cards: Card[]) {
   const outbox = TestBed.inject(OutboxService);
   TestBed.inject(ConflictResolver);
   return { store, load, outbox, send: sendMock };
+}
+
+/** Op whose body.card is post-review: a review due in the future. */
+function answeredOp(id: string, card: Card): OutboxOp {
+  return {
+    ...reviewOp(id, card.id, card.rev ?? 'none'),
+    body: {
+      card,
+      revlog: makeRevlog({ id, cardId: card.id }),
+      expectedRev: card.rev ?? null,
+    },
+  };
+}
+
+function buryOp(id: string, cardId: string): OutboxOp {
+  return {
+    id,
+    method: 'PATCH',
+    path: `/cards/${cardId}`,
+    body: { queue: 'schedBuried' },
+    createdAt: Date.now(),
+    attempts: 0,
+    failedReason: null,
+  };
+}
+
+/** Stateful fake server: 409s each id in `conflictOnce` once, else stores
+ *  and returns the card exactly as routes/index.ts does. */
+function statefulSend(
+  initial: Card[],
+  conflictOnce: Set<string>,
+  onSend?: (b: ReviewBody | null, path: string) => void,
+): Send {
+  const server = new Map(initial.map((c) => [c.id, c]));
+  let clock = Date.now();
+  return (_m, path, body) => {
+    const m = /^\/cards\/(.+)$/.exec(path);
+    if (m) {
+      onSend?.(null, path);
+      const next = { ...server.get(m[1])!, ...(body as Partial<Card>), modified: ++clock };
+      server.set(m[1], next);
+      return of(next);
+    }
+    if (path !== '/review') return of({});
+    const b = body as ReviewBody;
+    onSend?.(b, path);
+    if (conflictOnce.delete(b.card.id)) return conflict(server.get(b.card.id)!);
+    const stored = { ...b.card, modified: ++clock, rev: b.revlog.id };
+    server.set(b.card.id, stored);
+    return of(stored);
+  };
 }
 
 describe('conflict drain (spec 025)', () => {
@@ -349,5 +401,150 @@ describe('conflict drain (spec 025)', () => {
 
     expect(persistedReapplies).toBe(1);
     expect(outbox.conflicts()).toHaveLength(0);
+  });
+});
+
+describe('ack after a mid-drain reload (spec 026)', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+  afterEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  const today = todayNumber(makeCollection());
+  const pre = (id: string) => makeCard({ id, due: 10, rev: `server-${id}` });
+  const post = (id: string, o?: Partial<Card>) =>
+    makeCard({ id, due: today + 10, interval: 20, rev: `server-${id}`, ...o });
+
+  it('a card answered behind a conflict is not re-served after the reload', async () => {
+    const initial = [pre('W'), pre('X')];
+    seed([reviewOp('op-A', 'W', 'stale'), answeredOp('op-B', post('X'))]);
+    const { store, outbox } = setup(statefulSend(initial, new Set(['W'])), initial);
+    await outbox.drain();
+
+    const q = TestBed.inject(StudyQueueService);
+    expect(q.start('d1')).toBe(true);
+    expect(store.cards().find((c) => c.id === 'X')!.due).toBe(today + 10);
+    expect(q.next({ now: Date.now(), today })?.id).not.toBe('X');
+  });
+
+  it('an earlier ack never rolls a card back past a later answer', async () => {
+    const initial = [pre('W'), pre('X')];
+    seed([
+      reviewOp('op-A', 'W', 'stale'),
+      answeredOp(
+        'op-B1',
+        post('X', { queue: 'learning', type: 'relearning', due: Date.now() - 1000 }),
+      ),
+      answeredOp('op-B2', post('X')),
+    ]);
+    const seen: Card[] = [];
+    const { store, outbox } = setup(
+      statefulSend(initial, new Set(['W']), (b) => {
+        if (b?.revlog.id === 'op-B2') {
+          seen.push(
+            TestBed.inject(CollectionStore)
+              .cards()
+              .find((c) => c.id === 'X')!,
+          );
+        }
+      }),
+      initial,
+    );
+    await outbox.drain();
+
+    expect(seen).toHaveLength(1);
+    expect(seen[0].queue).not.toBe('learning');
+    const x = store.cards().find((c) => c.id === 'X')!;
+    expect(x.due).toBe(today + 10);
+    expect(x.queue).toBe('review');
+  });
+
+  it('review then bury of the same card ends post-review and buried', async () => {
+    const initial = [pre('W'), pre('X')];
+    seed([reviewOp('op-A', 'W', 'stale'), answeredOp('op-B', post('X')), buryOp('bury-X', 'X')]);
+    const { store, outbox } = setup(statefulSend(initial, new Set(['W'])), initial);
+    await outbox.drain();
+
+    const x = store.cards().find((c) => c.id === 'X')!;
+    expect(x.due).toBe(today + 10);
+    expect(x.queue).toBe('schedBuried');
+  });
+
+  it('a bury queued behind a conflict survives the reload', async () => {
+    // W must exist on the fake server: a 409 for a card the server lacks carries
+    // no card, the resolver never reloads, and the cache stays empty.
+    const initial = [pre('W'), pre('X')];
+    seed([reviewOp('op-A', 'W', 'stale'), buryOp('bury-X', 'X')]);
+    const { store, outbox } = setup(statefulSend(initial, new Set(['W'])), initial);
+    await outbox.drain();
+
+    expect(store.cards().find((c) => c.id === 'X')!.queue).toBe('schedBuried');
+  });
+
+  it("a 200 that is not this op's card leaves the cache alone", async () => {
+    const initial = [pre('W'), pre('X'), pre('Y'), pre('Z')];
+    let wConflicted = false;
+    seed([
+      reviewOp('op-A', 'W', 'stale'),
+      answeredOp('op-B1', post('X')),
+      answeredOp('op-B2', post('Y')),
+      answeredOp('op-B3', post('Z')),
+    ]);
+    const replies: Record<string, Card | null> = {
+      'op-B1': post('W', { due: 777 }),
+      'op-B2': post('Z', { due: 888 }),
+      'op-B3': null,
+    };
+    const send: Send = (_m, path, body) => {
+      if (path !== '/review') return of({});
+      const b = body as ReviewBody;
+      if (b.card.id === 'W' && !wConflicted) {
+        wConflicted = true;
+        return conflict(pre('W'));
+      }
+      if (b.revlog.id in replies) return of(replies[b.revlog.id]);
+      return of(b.card);
+    };
+    const { store, outbox } = setup(send, initial);
+    await outbox.drain();
+
+    expect(outbox.pending()).toHaveLength(0);
+    const due = (id: string) => store.cards().find((c) => c.id === id)!.due;
+    expect(due('X')).toBe(10);
+    expect(due('Y')).toBe(10);
+    expect(due('Z')).toBe(10);
+    expect(due('W')).not.toBe(777);
+  });
+
+  it('existing replies still drain', async () => {
+    const serverCardFor = (id: string): Card => makeCard({ id, rev: `server-${id}` });
+    const cards = [1, 2, 3, 4, 5].map((n) => serverCardFor(`c${n}`));
+    const conflicted = new Set<string>();
+    seed([1, 2, 3, 4, 5].map((n) => reviewOp(`op-${n}`, `c${n}`, 'stale')));
+    let conflicts409 = 0;
+    const { load, outbox, send } = setup((method, path, body) => {
+      if (path !== '/review') return of({});
+      const b = body as ReviewBody;
+      const id = b.card.id;
+      if (!conflicted.has(id)) {
+        conflicted.add(id);
+        conflicts409++;
+        return conflict(serverCardFor(id));
+      }
+      return of(b.card);
+    }, cards);
+    await outbox.drain();
+
+    expect(outbox.pending()).toHaveLength(0);
+    expect(outbox.conflicts()).toHaveLength(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(conflicts409).toBe(5);
+    expect(send).toHaveBeenCalledTimes(10);
+    for (const call of send.mock.calls) {
+      expect(call[1]).toBe('/review');
+    }
   });
 });
