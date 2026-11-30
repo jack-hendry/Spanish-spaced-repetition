@@ -4,6 +4,8 @@ import { lastValueFrom } from 'rxjs';
 import { ApiService } from './api.service';
 import { bumpDaily } from './daily-limits';
 import { isBuried, restoreQueue, siblingsToBury } from './lifecycle';
+import { opCardId } from './outbox/outbox-ops';
+import type { OutboxOp } from './outbox/outbox-types';
 import { OutboxService } from './outbox/outbox.service';
 import type { Card, Collection, Deck, DeckOptions, Note, NoteType } from './models';
 
@@ -75,6 +77,10 @@ export class CollectionStore {
   readonly loaded = computed(() => this.collection() !== null && this.cards().length >= 0);
 
   private loadPromise: Promise<void> | null = null;
+  /** Spec 026 D4: true only inside _runLoad (not loadPromise, which clears later). */
+  private loadInFlight = false;
+  /** Server acks received during a load, overlaid after cards.set. */
+  private readonly ackedDuringLoad = new Map<string, Card>();
 
   /** Per-deck own counts keyed by deckId. */
   private readonly ownCounts = computed<Map<string, DeckCounts>>(() => {
@@ -135,6 +141,13 @@ export class CollectionStore {
     return nodes;
   });
 
+  constructor() {
+    // Spec 026 D2: repair the cache from every server ack.
+    this.outbox.setAckHandler((op, res) => {
+      this.onAck(op, res);
+    });
+  }
+
   load(): Promise<void> {
     // L-028: return the in-flight load so a caller's `await` means what it
     // says. The old early-return guard resolved immediately and let the
@@ -150,6 +163,8 @@ export class CollectionStore {
   private async _runLoad(): Promise<void> {
     this.loading.set(true);
     this.error.set(null);
+    this.loadInFlight = true; // new
+    this.ackedDuringLoad.clear(); // new
     try {
       const bundle = await lastValueFrom(this.api.getCollection());
       this.collection.set(bundle.collection);
@@ -157,13 +172,24 @@ export class CollectionStore {
       this.decks.set(bundle.decks);
       this.deckOptions.set(bundle.deckoptions);
       const cards = await lastValueFrom(this.api.getCards());
-      this.cards.set(cards);
+      this.cards.set(this.overlayAcks(cards)); // changed: was this.cards.set(cards)
       this.unburyForNewDay();
     } catch (err) {
       this.error.set(err instanceof Error ? err.message : 'Failed to load collection');
     } finally {
+      this.loadInFlight = false; // new
+      this.ackedDuringLoad.clear(); // new
       this.loading.set(false);
     }
+  }
+
+  /** Spec 026 D4: an ack overlays a fetched card only if strictly newer. */
+  private overlayAcks(fetched: Card[]): Card[] {
+    if (this.ackedDuringLoad.size === 0) return fetched;
+    return fetched.map((c) => {
+      const ack = this.ackedDuringLoad.get(c.id);
+      return ack && ack.modified > c.modified ? ack : c;
+    });
   }
 
   /** Replace a single card in the local cache after it's been reviewed. */
@@ -175,6 +201,26 @@ export class CollectionStore {
       next[i] = updated;
       return next;
     });
+  }
+
+  /** Spec 026: apply a card the server returned for an acked op. Unlike
+   *  applyCard, survives a load already in flight (D4). */
+  applyServerCard(card: Card): void {
+    this.applyCard(card);
+    if (!this.loadInFlight) return;
+    const prev = this.ackedDuringLoad.get(card.id);
+    if (!prev || card.modified > prev.modified) this.ackedDuringLoad.set(card.id, card);
+  }
+
+  /** Spec 026 D2/D3: apply a 2xx card reply unless a later op still
+   *  pending writes the same card (its own ack will apply). */
+  private onAck(op: OutboxOp, res: unknown): void {
+    const id = opCardId(op);
+    if (id === null) return;
+    const card = res as Partial<Card> | null;
+    if (card?.id !== id) return;
+    if (this.outbox.pending().some((o) => opCardId(o) === id)) return;
+    this.applyServerCard(card as Card);
   }
 
   /** Note cache, populated on demand during review (notes.json isn't bulk-loaded). */

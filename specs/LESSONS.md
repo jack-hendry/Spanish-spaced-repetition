@@ -986,3 +986,24 @@ agent, grep every line a falsifiability check is known to touch, and tell
 agents to restore first and skip the check rather than run out of turns between
 the break and the restore.** `git stash` is not the answer either — this repo's
 specs ban it for the check because it can lose untracked test files.
+
+**L-035 — A revert-and-retest one-liner that silently fails to revert reports
+the new code as green; prove the swap happened before reading the result.**
+(2026-10-18, `026-drain-reload-reserve` Step 7)
+
+Step 7's falsifiability recipe put the file list in `F="a b c"` and looped
+`for f in $F`. The session shell is zsh, which does not word-split an unquoted
+parameter, so every `cp` and `git show main:$f` got the whole list as one path
+and failed. The `npm test` after them ran anyway (the `;` chain), against the
+**new** code, and printed 314 passed. That is the exact result a hollow
+falsifiability check gives, so it looked like proof that A1 was hollow. Only the
+subagent noticing that the backup dir was empty caught it. Re-run under
+`bash -c`, the swap worked and 4 tests went red. A second, filtered pass was
+then needed, because `tail -60` cut off A1's failure, the one the step's STOP
+rule hangs on. The rule: **a revert-and-retest command must prove the revert
+before the test result counts** — run it under an explicit `bash -c`, abort on
+the first failed `cp` or `git show` (`|| exit 1`), print a positive control
+such as `git diff --stat main -- $F` showing *no* diff while swapped, and grep
+the test output for the named tests instead of trusting `tail`. Kin to L-019
+and L-020: a check that never reached the thing under test reports green about
+something else.

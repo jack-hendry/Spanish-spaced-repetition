@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { backoffMs, classify, EMPTY_STATE, OUTBOX_KEY, parseState } from './outbox-ops';
+import { backoffMs, classify, EMPTY_STATE, OUTBOX_KEY, opCardId, parseState } from './outbox-ops';
 import type { OutboxOp, OutboxState } from './outbox-types';
 
 describe('classify', () => {
@@ -263,5 +263,37 @@ describe('constants', () => {
 
   it('exports EMPTY_STATE with version 1 and empty arrays', () => {
     expect(EMPTY_STATE).toEqual({ version: 1, ops: [], failed: [], conflicts: [] });
+  });
+});
+
+describe('opCardId', () => {
+  const op = (path: string, body: unknown): OutboxOp => ({
+    id: 'op1',
+    method: 'POST',
+    path,
+    body,
+    createdAt: 0,
+    attempts: 0,
+    failedReason: null,
+  });
+
+  it('returns body.card.id for /review', () => {
+    expect(opCardId(op('/review', { card: { id: 'c1' } }))).toBe('c1');
+  });
+
+  it('returns the path id for /cards/<id>', () => {
+    expect(opCardId(op('/cards/c2', { queue: 'schedBuried' }))).toBe('c2');
+  });
+
+  it('returns null for a path that writes no card', () => {
+    expect(opCardId(op('/decks/d1', {}))).toBeNull();
+  });
+
+  it('returns null for /review with a null body', () => {
+    expect(opCardId(op('/review', null))).toBeNull();
+  });
+
+  it('returns null for /review when card.id is not a string', () => {
+    expect(opCardId(op('/review', { card: { id: 7 } }))).toBeNull();
   });
 });

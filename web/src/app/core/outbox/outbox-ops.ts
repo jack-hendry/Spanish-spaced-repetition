@@ -1,4 +1,4 @@
-import type { OutboxState, StoredOutboxState } from './outbox-types';
+import type { OutboxOp, OutboxState, StoredOutboxState } from './outbox-types';
 
 export const OUTBOX_KEY = 'srs.outbox.v1';
 
@@ -63,4 +63,15 @@ export function parseState(raw: string | null): StoredOutboxState {
     // Invalid JSON or any other error
     return JSON.parse(JSON.stringify(EMPTY_STATE)) as StoredOutboxState;
   }
+}
+
+/** Spec 026 D3: the card an op writes, or null if it writes no card.
+ *  `/review` carries it in `body.card.id`; `/cards/<id>` in the path. */
+export function opCardId(op: OutboxOp): string | null {
+  if (op.path === '/review') {
+    const card = (op.body as { card?: { id?: unknown } } | null)?.card;
+    return typeof card?.id === 'string' ? card.id : null;
+  }
+  const m = /^\/cards\/([^/]+)$/.exec(op.path);
+  return m ? m[1] : null;
 }

@@ -127,37 +127,7 @@ code keeps the decision, nobody keeps the reason. So, in order:
 
 **AD-027 — Retention is three layers with different depths; the 6-hour cron interval *is* the loss window.** → moved to `STATE-ARCHIVE.md`
 
-**AD-028 — The backup workflow wakes production with an anonymous HTTP request
-and never stops it; CI's Fly token holds no machine permission.**
-(`archive/2026-09-18-022-backup-and-restore` Steps 6c/7, user decision,
-2026-09-18; amends A11)
-`fly machine start` and `fly machine stop` both require a **machine lease**,
-and the narrow `ssh`-scoped token from Step 5 cannot take one — it
-authenticates fine (`fly machine list` works) and then fails
-`failed to obtain lease: ... unauthorized`. The three ways out were a deploy
-token, an org token, or dropping the lease requirement. **Chosen: drop it.**
-`backup.yml` now wakes the machine with `curl -f .../api/health` -- `fly.toml`'s
-`auto_start_machines = true` / `min_machines_running = 0` means any HTTP request
-wakes it, and `GET /api/health` is this app's one deliberately anonymous route
-(AD-015) -- and has **no stop step at all**. The workflow contains no
-`fly machine` call.
-
-What was gained: CI's secret needs no machine scope, so its blast radius
-*shrank* rather than grew -- the same reasoning as pinning the `setup-flyctl`
-action to a SHA. What was paid: the machine's end state is **inferred from
-measured auto-stop behaviour, not commanded**. Measured twice -- 539s after an
-`sftp`-only wake (Step 6), and 413s after the scheduled run of
-2026-09-18T12:05Z (Step 19, read from the machine's own event log:
-`start` 12:05:49Z, `exit requested_stop=true` 12:12:42Z). Operative claim:
-"Fly reclaims it in well under 15 minutes", never a constant.
-
-**This is a third accepted silent-failure mode, alongside AD-027's two:** if
-Fly changes its auto-stop policy the machine stays up and nothing here notices
--- auto-stop is Fly's behaviour, not something CI can test. The cost if it
-happens is idle-machine time, not lost data. If an explicitly commanded stop is
-ever wanted, the replacement is a **deploy** token (`fly tokens create deploy`),
-which must first be shown to permit `fly ssh sftp` -- the pull script depends
-on it.
+**AD-028 — The backup workflow wakes production with an anonymous HTTP request and never stops it; CI's Fly token holds no machine permission.** → moved to `STATE-ARCHIVE.md`
 
 **AD-029 — The review outbox persists to `localStorage` (not IndexedDB) for
 its synchronous write, and FIFO with one in-flight op is a correctness
@@ -221,6 +191,19 @@ conflict legitimately cascades along an offline chain of one card's reviews
 result, so it must 409 and be recomputed — patching its `expectedRev` would
 clobber). `MAX_REAPPLIES = 2`: at most three sends per review.
 
+**AD-033 — The server's 2xx reply is the cache's truth for the card the op
+wrote.** (`specs/archive/2026-10-18-026-drain-reload-reserve`, D1–D4,
+2026-10-18) `OutboxService` hands each 2xx body to an ack handler that
+`CollectionStore` registers. The outbox cannot inject the store, because that
+would be circular. The store applies the reply only if it is the op's own card
+(`opCardId`) and no op still pending writes that card, so the last ack for a
+card wins and an earlier ack never briefly rolls it back. An ack that arrives
+during a `load()` also overlays the fetched card, but only when strictly newer
+by server `modified` (the fetch wins ties), and before `unburyForNewDay`. A
+dedicated `loadInFlight` flag marks the load, since `loadPromise` clears a
+microtask late. Not covered: a drain that stalls after a conflict reload
+(Quick Tasks, 2026-10-18).
+
 ## Blockers
 
 (none open)
@@ -261,6 +244,7 @@ clobber). `MAX_REAPPLIES = 2`: at most three sends per review.
 - **L-032** — A test written while a code path was unreachable can pin a bug; the assertion only becomes wrong when a later phase makes the path reachable.
 - **L-033** — A latent race surfaces wherever new load lands; fixing the file where the symptom appeared only moves it.
 - **L-034** — A break-then-restore falsifiability check leaves the source broken if the run is interrupted between the two edits.
+- **L-035** — A revert-and-retest one-liner that silently fails to revert reports the new code as green; prove the swap happened before reading the result.
 
 ## Quick Tasks
 
@@ -292,3 +276,7 @@ clobber). `MAX_REAPPLIES = 2`: at most three sends per review.
 | 2026-10-15 | **Closed:** `ConflictResolver` parks the 3rd conflicting op in a drain pass | Fixed by `specs/archive/2026-10-15-025-conflict-resolver-budget` (AD-032): one successful reload per drain pass, re-applies bounded per op lineage by a persisted `OutboxOp.reapplies` (max 2). New `conflict-drain.spec.ts` runs the real outbox + resolver over a fake API; 4 of its 5 tests shown red on the pre-fix resolver. Web 290 → 296, server 95, build/lint/format green. The C-2 double-schedule row above stays Open. |
 | 2026-10-15 | `specs/TEMPLATE.md`: the archive is the last commit of the feature PR | Small, docs. Spec 025 was archived in a follow-up PR (#31) after its fix merged (#30) — an extra branch, PR and CI run, and the merged PR points at a spec path that later moved. CLAUDE.md's ritual never said "after merge" and spec 024 archived inside its own PR, so the template's "Ordering rules" now say so explicitly and tell the wrap-up step to carry the archive as its own **Do** item. Also saved as the `archive-spec-in-the-feature-pr` feedback memory. |
 | 2026-10-15 | `CLAUDE.md` end-of-feature ritual: archive is the last commit of the feature PR | Small, docs. Follows the `specs/TEMPLATE.md` change (#32): step (4) now says the archive is the final commit of the feature's own PR, made before merge, not a follow-up PR. One clause, no other CLAUDE.md change. |
+| 2026-10-18 | **Closed:** a mid-drain reload can re-serve, and double-schedule, an already-answered card | Fixed by `specs/archive/2026-10-18-026-drain-reload-reserve` (AD-033). The outbox now hands every 2xx reply to `CollectionStore`, which applies the card the op wrote, skipping it while a later op still writes the same card. An ack that lands during a `load()` overlays the fetched card when strictly newer. A1, A3, A3-variant and A4 in `conflict-drain.spec.ts` shown red on `main`. Web 296 → 314, server 95, build/lint/format green. One residual is the C-8 row below. |
+| 2026-10-18 | **Open:** a mid-drain reload also reverts a queued deck tally and `lastUnburyDay` | From spec 026's `## Discovered` (C-12). A conflict reload replaces `decks` and `collection` too, so a still-queued `PATCH /decks/:id` (daily tally) or `PATCH /collection` (`lastUnburyDay`) is reverted in the cache, and 026's acks never repair it because they apply cards only. A reverted tally lets a per-day limit overshoot; a reverted `lastUnburyDay` re-runs `unburyForNewDay`, which can un-bury a card buried earlier today. Needs deck- and collection-level ack application on the AD-033 seam. Touches the study queue: Large. |
+| 2026-10-18 | **Open:** a stalled drain after a conflict reload leaves the cards behind it pre-review | Spec 026's stated residual (C-8, `§3`). AD-033 repairs the cache only when an op acks. If the drain stalls (`waiting` offline or on `Retry-After`) after the reload but before the ops behind the conflict ack, those cards stay pre-review and can be re-served until it resumes. The fix is a different design: a pending-op overlay inside `_runLoad` that re-applies each pending op's card on top of the snapshot. It has its own cross-device trade-off. Large. |
+| 2026-10-18 | **Open:** `unsuspendCard` bypasses the outbox | From spec 026's `## Discovered` (C-11). `CollectionStore.unsuspendCard` calls `patchCard` directly, so it can reach the server before a still-queued suspend PATCH for the same card, and the server ends up suspended. Since AD-033 the cache follows the server, so the card is re-suspended locally too. Pre-existing. Route it through the outbox like `suspendCard`. Touches card state: at least Medium. |
