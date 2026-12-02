@@ -1007,3 +1007,36 @@ such as `git diff --stat main -- $F` showing *no* diff while swapped, and grep
 the test output for the named tests instead of trusting `tail`. Kin to L-019
 and L-020: a check that never reached the thing under test reports green about
 something else.
+
+**L-036 — The worktree sandbox refuses any shell command with a `/source` or
+`'source'` token; never plan a path or argument named `source`.**
+(2026-12-02, `027-text-only-note-types` Step 1)
+
+Spec 027's plan froze a copy of the books in a scratch dir `$ZD/source`.
+Every command that named it was refused with "this command runs a string
+through source, which can't be verified to stay inside the worktree". The
+refused commands were the `mkdir`, the `cp`, the heredoc writing `snap.mts`
+(which held `join(zd, 'source')`), and even the orchestrator's read-only
+`grep` for the token. The sandbox reads the word as the shell's `source`
+builtin. `data/spanish/_source` passes, and so does `SOURCE_DIR=`. Renaming the
+dir to `books` fixed it with no change in behaviour, and no guard was worked
+around. The rule: **when a plan names scratch dirs, files or test strings, keep
+the bare word `source` out of every token** (and, by the same logic, other
+shell builtins such as `eval` and `exec`). Find such references with the Read
+tool, not with a shell grep.
+
+**L-037 — A worktree with no `node_modules` silently resolves the main
+checkout's; a green server suite there proves nothing about this worktree's
+deps.** (2026-12-02, `027-text-only-note-types` Step 13)
+
+A worktree under `.claude/worktrees/` sits *inside* the main checkout, so Node
+module resolution climbs past the worktree root into the main checkout's
+`node_modules`. In spec 027, Steps 2–12 ran `npm test -w server` green 11
+times with no install in the worktree at all. Step 13's first `npm run test`
+then failed on the web side, with `Could not find the '@angular/build:unit-test'
+builder`, because the main checkout's install lacked that package. The server
+results were real, but they ran against someone else's dependency tree, which
+could have drifted from this branch's `package-lock.json`. The rule: **run
+`npm ci` in a fresh worktree before the first test-bearing step**, and treat a
+missing root `node_modules` as a setup gap, not a pass. Kin to L-031: green
+output from the wrong environment is not a green gate.

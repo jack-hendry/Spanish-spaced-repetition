@@ -83,6 +83,8 @@ create/edit:
   `c{note.guid||note.id}-{ord}` — this is what makes re-import preserve
   scheduling.
 
+The importer resolves the note type per card (a card's noteType hint overrides its book's); Basic types have no deck-pinned template, so their cards stay in the book deck.
+
 ## Recipe: deck-pinned templates & reaching live installs
 
 Pattern from feature 008 (Listening cards): adding a new card **template** to

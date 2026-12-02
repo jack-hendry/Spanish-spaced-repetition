@@ -178,3 +178,15 @@ at that point, strike it here with the date and a pointer to where it went.
   fix: `load()` returns the in-flight promise instead of `void` when a load is
   already running. Medium — touches a shared store method with several
   callers.
+- [ ] (2026-12-02) `npm run import` is wholesale: `replaceAll` deletes
+  UI-created notes and every non-book deck except Listening, and moves a
+  re-homed card back to its book deck. This predates spec 027 (its
+  `## Discovered`), but it matters more now that Basic article decks invite
+  hand-added notes. Today a warning in the `python-pipeline` skill is the only
+  guard. A real fix would merge instead of replacing, or at least refuse when
+  non-book notes exist. Touches import reconciliation and card identity: Large.
+- [ ] (2026-12-02) `ruff.toml` `include` lists only three `tools/` scripts, so
+  neither `ruff check .` nor CI's `lint` job ever sees
+  `tools/article_to_deck.py` (or any newer tool). Spec 027 checked it by path
+  by hand. Widen `include` (e.g. `tools/*.py`) and fix whatever it then flags.
+  Small, but it changes what CI gates.

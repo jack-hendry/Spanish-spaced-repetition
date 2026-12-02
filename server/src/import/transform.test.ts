@@ -38,6 +38,31 @@ const book: SourceBook = {
 
 const empty = { decks: [], notes: [], cards: [] };
 
+const basicBook: SourceBook = {
+  slug: 'js-demo',
+  root: {
+    Menu_ID: 10,
+    MenuTitle: 'JS Demo',
+    noteType: 'basic',
+    children: [
+      {
+        Menu_ID: 11,
+        MenuTitle: 'Flashcards: Study Mode',
+        DeckType: 'Flashcards: Study Mode',
+        cards: [1, 2, 3].map((n) => ({
+          Card_ID: n,
+          SideA: `q${n}`,
+          SideB: `a${n}`,
+          SideAAudio: null,
+          SideBAudio: null,
+          SideAImage: null,
+          SideBImage: null,
+        })),
+      },
+    ],
+  },
+};
+
 describe('transformBooks', () => {
   it('collapses the study-mode leaf into its parent deck', () => {
     const { decks } = transformBooks([book], empty, 1000);
@@ -233,5 +258,100 @@ describe('transformBooks', () => {
     expect(second.cards.find((c) => c.ord === 1)!.deckId).toBe(LISTENING_DECK_ID);
     // The Listening deck survives the full decks.json replacement.
     expect(second.decks.some((d) => d.id === LISTENING_DECK_ID)).toBe(true);
+  });
+
+  it('pins spanish2 output for hint-less and explicit spanish2 books (regression, spec 027)', () => {
+    const explicit: SourceBook = {
+      slug: 'demo-explicit',
+      root: { ...book.root, MenuTitle: 'Demo Explicit', noteType: 'spanish2' },
+    };
+    expect(transformBooks([book, explicit], empty, 1000)).toMatchSnapshot();
+  });
+
+  it('throws on an unknown root noteType hint, naming the book and the hint (spec 027)', () => {
+    const bad: SourceBook = { slug: 'typo-book', root: { ...book.root, noteType: 'basik' } };
+    expect(() => transformBooks([bad], empty, 1000)).toThrow(
+      'book "typo-book": unknown noteType "basik"',
+    );
+  });
+
+  it('imports a basic book as Front/Back notes with one card each, none in Listening (spec 027)', () => {
+    const { notes, cards, decks } = transformBooks([basicBook], empty, 1000);
+    expect(notes).toHaveLength(3);
+    expect(notes.every((n) => n.noteTypeId === 'nt-basic')).toBe(true);
+    expect(Object.keys(notes[0].fields)).toEqual(['Front', 'Back']);
+    expect(notes[0].fields).toEqual({ Front: 'q1', Back: 'a1' });
+    expect(cards).toHaveLength(3);
+    expect(cards.map((c) => c.ord)).toEqual([0, 0, 0]);
+    const deckId = decks.find((d) => d.name === 'JS Demo')!.id;
+    expect(cards.every((c) => c.deckId === deckId)).toBe(true);
+    expect(cards.some((c) => c.deckId === LISTENING_DECK_ID)).toBe(false);
+  });
+
+  it('throws when a basic card carries real media (spec 027)', () => {
+    const withAudio = structuredClone(basicBook);
+    withAudio.root.children![0].cards![1].SideBAudio = 'https://x.s3.amazonaws.com/b.mp3';
+    expect(() => transformBooks([withAudio], empty, 1000)).toThrow(
+      'book "js-demo" card 2: note type nt-basic has no media field, but the card has SideBAudio',
+    );
+  });
+
+  it('silently drops junk media text on a basic card (spec 027)', () => {
+    const junk = structuredClone(basicBook);
+    junk.root.children![0].cards![0].SideAImage = 'not a url with spaces';
+    const { notes } = transformBooks([junk], empty, 1000);
+    expect(notes[0].fields).toEqual({ Front: 'q1', Back: 'a1' });
+  });
+
+  it('honours a per-card basicReversed override with consecutive new-queue positions (spec 027)', () => {
+    const mixed = structuredClone(basicBook);
+    mixed.root.children![0].cards![1].noteType = 'basicReversed';
+    const { notes, cards, decks } = transformBooks([mixed], empty, 1000);
+    expect(notes.map((n) => n.noteTypeId)).toEqual(['nt-basic', 'nt-basic-reversed', 'nt-basic']);
+    expect(cards.map((c) => c.ord)).toEqual([0, 0, 1, 0]);
+    expect(cards.map((c) => c.due)).toEqual([0, 1, 2, 3]);
+    const deckId = decks.find((d) => d.name === 'JS Demo')!.id;
+    expect(cards.every((c) => c.deckId === deckId)).toBe(true);
+  });
+
+  it('throws on an unknown per-card noteType hint, naming book, card and hint (spec 027)', () => {
+    const bad = structuredClone(basicBook);
+    bad.root.children![0].cards![2].noteType = 'reversed';
+    expect(() => transformBooks([bad], empty, 1000)).toThrow(
+      'book "js-demo" card 3: unknown noteType "reversed"',
+    );
+  });
+
+  it('re-imports a basic book idempotently and carries the Listening deck through (spec 027)', () => {
+    const start = { decks: [buildListeningDeck()], notes: [], cards: [] };
+    const first = transformBooks([basicBook], start, 1000);
+    expect(first.decks.some((d) => d.id === LISTENING_DECK_ID)).toBe(true);
+    const second = transformBooks([basicBook], first, 1000);
+    expect(second).toEqual(first);
+  });
+
+  it('keeps scheduling on a reviewed basic card across re-import (spec 027)', () => {
+    const first = transformBooks([basicBook], empty, 1000);
+    const reviewed: Card = {
+      ...first.cards[1],
+      type: 'review',
+      queue: 'review',
+      interval: 9,
+      ease: 2300,
+      reps: 4,
+      due: 77,
+    };
+    const cards = first.cards.map((c) => (c.id === reviewed.id ? reviewed : c));
+    const second = transformBooks([basicBook], { ...first, cards }, 2000);
+    const again = second.cards.find((c) => c.id === reviewed.id)!;
+    expect(again).toMatchObject({
+      type: 'review',
+      queue: 'review',
+      interval: 9,
+      ease: 2300,
+      reps: 4,
+      due: 77,
+    });
+    expect(second.cards).toHaveLength(3);
   });
 });
