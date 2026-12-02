@@ -204,6 +204,18 @@ dedicated `loadInFlight` flag marks the load, since `loadPromise` clears a
 microtask late. Not covered: a drain that stalls after a conflict reload
 (Quick Tasks, 2026-10-18).
 
+**AD-034 — The importer resolves the note type per card, and a bad hint fails
+the import.** (`specs/archive/2026-12-02-027-text-only-note-types`,
+2026-12-02) The source `noteType` hint may be `spanish2` (the default when
+absent or null), `spanish2both`, `basic` or `basicReversed`. It goes on the
+book root, or on one card, where it wins over the root. An unknown hint throws,
+naming the book (and card). It never falls back silently, and lookup goes
+through a `Map`, so prototype keys can't match. Basic-family notes get exactly
+`{ Front, Back }`, and a Basic card whose *mapped* media is non-empty fails the
+import. `runImport` refuses to write when the store's `notetypes.json` lacks a
+note type the import resolved, because that file is seeded only when absent.
+Spanish output is byte-identical to before (ZERO-DIFF on 3,638 notes).
+
 ## Blockers
 
 (none open)
@@ -245,6 +257,10 @@ microtask late. Not covered: a drain that stalls after a conflict reload
 - **L-033** — A latent race surfaces wherever new load lands; fixing the file where the symptom appeared only moves it.
 - **L-034** — A break-then-restore falsifiability check leaves the source broken if the run is interrupted between the two edits.
 - **L-035** — A revert-and-retest one-liner that silently fails to revert reports the new code as green; prove the swap happened before reading the result.
+- **L-036** — The worktree sandbox refuses any shell command with a `/source` or `'source'` token; never plan a path or argument named `source`.
+- **L-037** — A worktree with no `node_modules` silently resolves the main checkout's; a green server suite there proves nothing about this worktree's deps.
+- **L-038** — Archiving a spec and pushing is not shipping it: spec 027 sat on a pushed branch with no PR until a Stop hook (`require-pr-after-archive.sh`) was added to block that state.
+- **L-039** — A worktree session refuses any compound `git` command (`;`, pipes, `$PWD`, `PIPESTATUS`); issue plain, single `git` calls (kin to L-036).
 
 ## Quick Tasks
 

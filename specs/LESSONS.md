@@ -1007,3 +1007,71 @@ such as `git diff --stat main -- $F` showing *no* diff while swapped, and grep
 the test output for the named tests instead of trusting `tail`. Kin to L-019
 and L-020: a check that never reached the thing under test reports green about
 something else.
+
+**L-036 — The worktree sandbox refuses any shell command with a `/source` or
+`'source'` token; never plan a path or argument named `source`.**
+(2026-12-02, `027-text-only-note-types` Step 1)
+
+Spec 027's plan froze a copy of the books in a scratch dir `$ZD/source`.
+Every command that named it was refused with "this command runs a string
+through source, which can't be verified to stay inside the worktree". The
+refused commands were the `mkdir`, the `cp`, the heredoc writing `snap.mts`
+(which held `join(zd, 'source')`), and even the orchestrator's read-only
+`grep` for the token. The sandbox reads the word as the shell's `source`
+builtin. `data/spanish/_source` passes, and so does `SOURCE_DIR=`. Renaming the
+dir to `books` fixed it with no change in behaviour, and no guard was worked
+around. The rule: **when a plan names scratch dirs, files or test strings, keep
+the bare word `source` out of every token** (and, by the same logic, other
+shell builtins such as `eval` and `exec`). Find such references with the Read
+tool, not with a shell grep.
+
+**L-037 — A worktree with no `node_modules` silently resolves the main
+checkout's; a green server suite there proves nothing about this worktree's
+deps.** (2026-12-02, `027-text-only-note-types` Step 13)
+
+A worktree under `.claude/worktrees/` sits *inside* the main checkout, so Node
+module resolution climbs past the worktree root into the main checkout's
+`node_modules`. In spec 027, Steps 2–12 ran `npm test -w server` green 11
+times with no install in the worktree at all. Step 13's first `npm run test`
+then failed on the web side, with `Could not find the '@angular/build:unit-test'
+builder`, because the main checkout's install lacked that package. The server
+results were real, but they ran against someone else's dependency tree, which
+could have drifted from this branch's `package-lock.json`. The rule: **run
+`npm ci` in a fresh worktree before the first test-bearing step**, and treat a
+missing root `node_modules` as a setup gap, not a pass. Kin to L-031: green
+output from the wrong environment is not a green gate.
+
+**L-038 — Archiving a spec and pushing is not shipping it: spec 027 sat on a
+pushed branch with no PR until a Stop hook was added to block that state.**
+(2026-12-02, `027-text-only-note-types`)
+
+The end-of-feature ritual ends with "push the archive move", and every gate
+(`clean-table-check`, prettier, eslint) runs at push time, so all of them
+passed and nothing prompted anyone to open the PR. The branch was a
+`worktree-*` branch auto-created by `EnterWorktree`, outside the usual
+named-branch flow, which is how it went unnoticed until the user asked. A
+pre-push hook cannot catch this, because the PR does not exist yet when the
+push happens, and CI cannot either, because it only starts once a PR exists.
+The fix is a Claude Code Stop hook, `.claude/hooks/require-pr-after-archive.sh`:
+if the branch adds files under `specs/archive/` relative to `origin/main` and
+`gh pr list --head <branch>` returns nothing, it blocks the turn from ending.
+It fails open when `gh` or the network is unavailable, skips `main`, and
+ignores a re-entrant firing. Its limit: it keys on the archive move, so a
+branch with other work and no archive is not covered. Opening the PR is still
+an outward-facing action, so the hook tells Claude to do it, and the user's
+go-ahead is still needed.
+
+**L-039 — A worktree session refuses any compound `git` command (`;`, pipes,
+`$PWD`, `PIPESTATUS`); issue plain, single `git` calls.** (2026-12-02,
+`027-text-only-note-types`)
+
+In a session isolated under `.claude/worktrees/`, the harness only allows a
+`git` call it can prove stays inside that worktree. Three of my calls were
+refused with "too complex to verify": a chained hook-install command, a
+`git switch` plus `git branch -D` test, and a `git ls-files; …; bash -x … |
+tail; echo ${PIPESTATUS[1]}` line. The last one was mistaken for the new hook
+failing, which cost a round-trip to diagnose. The rule: **one plain `git`
+command per Bash call, no `;`, `&&`, pipes or env-var prefixes on the same
+line**, and test branch-dependent behaviour by stubbing a tool on `PATH`
+rather than switching branches. Kin to L-036: both are sandbox refusals, not
+project bugs.

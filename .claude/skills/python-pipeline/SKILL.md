@@ -35,14 +35,22 @@ because these are deterministic. Therefore:
 ```
 root: { Menu_ID, MenuTitle, language, noteType?, children: [node] }
 node: { Menu_ID, MenuTitle, DeckType, children?: [node], cards?: [card] }
-card: { Card_ID, SideA, SideB, SideAAudio, SideBAudio, SideAImage, SideBImage }
+card: { Card_ID, SideA, SideB, SideAAudio, SideBAudio, SideAImage, SideBImage, noteType? }
 ```
 
 - Nested branch nodes become `::`-joined subdecks; a node that carries `cards`
   is **collapsed into its parent** (its own title, usually "Flashcards: Study
   Mode", is dropped from the deck path).
-- Optional root `noteType: "spanish2both"` generates both study directions;
-  default is `spanish2` (one card per note).
+- Optional `noteType` hint, on the root (whole book) or on a single card (wins
+  over the root's). Values: `spanish2` (default when absent; A → B plus a
+  Listening card), `spanish2both` (A → B and B → A, no Listening card), `basic` (one Front → Back card,
+  no Listening card), `basicReversed` (adds Back → Front). Any other value
+  **fails the import** naming the book (and card) — there is no silent fallback.
+- Basic-family notes get exactly `{ Front: SideA, Back: SideB }`. A Basic card
+  whose media maps to a real `[sound:…]`/`<img>` **fails the import**; junk
+  media text is dropped silently, as for Spanish notes.
+- `runImport` aborts before writing if the target store's `notetypes.json`
+  lacks a note type the import resolved (it is seeded only when absent).
 - Media fields must be a clean `http(s)://` URL or a local `/media/...` path;
   anything else is silently dropped by the importer. Audio becomes
   `[sound:url]`, images `<img src>` (extension-sniffed).
@@ -67,8 +75,26 @@ Media is copied to `data/spanish/media/` (gitignored, regenerable) as
 the apkg's own main deck name (`pick_deck_name`); pass `--slug` explicitly
 when re-converting an existing book so the filename (= identity) matches.
 
+`tools/article_to_deck.py`: emits `noteType: "basic"` on the book root; a Q&A
+card with `"reverse": true` emits `basicReversed`. Input is
+`{"title","cards":[…]}` or `{"title","decks":{"<key>":[…]}}`; the latter gives
+`<prefix>::<title>::<key>` per key. Card_IDs are question hashes, unique across
+the whole book. `--prefix` sets the top deck (default `Articles`). Code in a
+triple-backtick fence becomes a `<pre>` block.
+
 Python style: stdlib + `requests` only (`requirements.txt`, not npm); scripts
 run directly, no package structure.
+
+## Warnings
+
+- **Import is wholesale.** `npm run import` replaces decks, notes and cards
+  with book-derived rows: notes added in the UI and decks not from a book are
+  deleted (only the Listening deck is carried through), and a card moved to
+  another deck is put back. Don't hand-add notes to an imported deck.
+- **Changing a book's note type on re-import** keeps scheduling only on ords
+  both types share (same card id); the note is re-stamped and other ords are
+  dropped, their revlog rows orphaned. E.g. `spanish2` → `basic` keeps ord 0
+  and drops the Listening card.
 
 ## Verification (there is no Python test suite)
 

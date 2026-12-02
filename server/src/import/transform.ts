@@ -9,7 +9,7 @@
 //   - Each book's MenuTitle is the root deck. Nested non-card nodes become
 //     subdecks joined by "::". A node that directly carries `cards` is collapsed
 //     into its parent (its title — usually "Flashcards: Study Mode" — is dropped).
-//   - Each scraped card -> one "Spanish 2-sided" note -> one generated card.
+//   - Each scraped card -> one note of the book's (or the card's own) note type -> one card per template.
 //   - Identity is derived deterministically from (bookSlug, Card_ID) so re-import
 //     reconciles in place and preserves scheduling state on surviving cards.
 
@@ -21,9 +21,25 @@ import { LISTENING_DECK_ID, NOTE_TYPE_IDS, buildSeedNoteTypes } from '../store/s
 /** Note types keyed by id, so a book can select one and we can read its templates. */
 const NOTE_TYPES_BY_ID = new Map(buildSeedNoteTypes().map((nt) => [nt.id, nt]));
 
-/** Map a book's optional `noteType` hint to a seeded note type id. */
-function resolveNoteType(hint: string | undefined): NoteType {
-  const id = hint === 'spanish2both' ? NOTE_TYPE_IDS.spanish2both : NOTE_TYPE_IDS.spanish2;
+/** Source `noteType` hints the importer understands, mapped to seeded note type ids. */
+const HINT_TO_NOTE_TYPE_ID = new Map<string, string>([
+  ['spanish2', NOTE_TYPE_IDS.spanish2],
+  ['spanish2both', NOTE_TYPE_IDS.spanish2both],
+  ['basic', NOTE_TYPE_IDS.basic],
+  ['basicReversed', NOTE_TYPE_IDS.basicReversed],
+]);
+
+/**
+ * Map a `noteType` hint to a seeded note type. Absent or null means spanish2;
+ * anything else unrecognised throws, so a typo can never silently import as
+ * the wrong type (spec 027). `where` prefixes the error, e.g. `book "slug"`.
+ */
+function resolveNoteType(hint: unknown, where: string): NoteType {
+  const id = hint == null ? NOTE_TYPE_IDS.spanish2 : HINT_TO_NOTE_TYPE_ID.get(hint as string);
+  if (id === undefined) {
+    const expected = [...HINT_TO_NOTE_TYPE_ID.keys()].join(', ');
+    throw new Error(`${where}: unknown noteType "${String(hint)}" (expected one of: ${expected})`);
+  }
   const noteType = NOTE_TYPES_BY_ID.get(id);
   if (!noteType) throw new Error(`seed note type missing: ${id}`);
   return noteType;
@@ -37,6 +53,8 @@ export interface ScrapedCard {
   SideBAudio: string | null;
   SideAImage: string | null;
   SideBImage: string | null;
+  /** Optional per-card note-type hint; overrides the book's (spec 027). */
+  noteType?: string;
   [k: string]: unknown;
 }
 
@@ -50,7 +68,7 @@ export interface ScrapedNode {
 
 export interface ScrapedBook extends ScrapedNode {
   language?: string;
-  /** Optional note-type hint; "spanish2both" generates both study directions. */
+  /** Optional note-type hint: spanish2 (default), spanish2both, basic, basicReversed. */
   noteType?: string;
 }
 
@@ -118,29 +136,58 @@ function nextNewPosition(cards: Card[]): number {
   return max + 1;
 }
 
+/** Note types with plain Front/Back fields and nowhere to put media. */
+const BASIC_FAMILY = new Set<string>([NOTE_TYPE_IDS.basic, NOTE_TYPE_IDS.basicReversed]);
+
 /**
- * Build the note for one scraped card. `guid` is the identity hash — see the
- * header comment; `prior` preserves the existing note's id and creation time so
- * re-import reconciles in place.
+ * Map a scraped card's sides onto the note type's fields. Basic types get
+ * exactly { Front, Back }; a Basic card with real (mapped, non-empty) media
+ * throws rather than dropping it (spec 027).
+ */
+function buildFields(sc: ScrapedCard, noteTypeId: string, where: string): Record<string, string> {
+  const media = {
+    SideAAudio: mediaAudio(sc.SideAAudio),
+    SideAImage: mediaImage(sc.SideAImage),
+    SideBAudio: mediaAudio(sc.SideBAudio),
+    SideBImage: mediaImage(sc.SideBImage),
+  };
+  if (BASIC_FAMILY.has(noteTypeId)) {
+    const withMedia = Object.entries(media)
+      .filter(([, v]) => v !== '')
+      .map(([k]) => k);
+    if (withMedia.length > 0) {
+      throw new Error(
+        `${where}: note type ${noteTypeId} has no media field, but the card has ${withMedia.join(', ')}`,
+      );
+    }
+    return { Front: sc.SideA ?? '', Back: sc.SideB ?? '' };
+  }
+  return {
+    SideA: sc.SideA ?? '',
+    SideAAudio: media.SideAAudio,
+    SideAImage: media.SideAImage,
+    SideB: sc.SideB ?? '',
+    SideBAudio: media.SideBAudio,
+    SideBImage: media.SideBImage,
+  };
+}
+
+/**
+ * Build the note for one scraped card from its already-mapped fields. `guid` is
+ * the identity hash — see the header comment; `prior` preserves the existing
+ * note's id and creation time so re-import reconciles in place.
  */
 function buildNote(
-  sc: ScrapedCard,
   guid: string,
   prior: Note | undefined,
   noteTypeId: string,
+  fields: Record<string, string>,
   now: number,
 ): Note {
   return {
     id: prior?.id ?? 'n' + guid,
     noteTypeId,
-    fields: {
-      SideA: sc.SideA ?? '',
-      SideAAudio: mediaAudio(sc.SideAAudio),
-      SideAImage: mediaImage(sc.SideAImage),
-      SideB: sc.SideB ?? '',
-      SideBAudio: mediaAudio(sc.SideBAudio),
-      SideBImage: mediaImage(sc.SideBImage),
-    },
+    fields,
     tags: [],
     created: prior?.created ?? now,
     modified: now,
@@ -243,12 +290,7 @@ export function transformBooks(
 
   for (const book of books) {
     const rootTitle = book.root.MenuTitle;
-    const noteType = resolveNoteType(book.root.noteType);
-    const ords = noteType.templates.map((t) => t.ord);
-    // A template can pin its cards to a fixed deck (e.g. Listening),
-    // overriding the book's ancestor-path deck; re-applied on every import so
-    // a card stays put even if it was ever created before this rule existed.
-    const templateByOrd = new Map(noteType.templates.map((t) => [t.ord, t]));
+    const bookNoteType = resolveNoteType(book.root.noteType, `book "${book.slug}"`);
 
     const walk = (node: ScrapedNode, ancestorPath: string[]): void => {
       if (Array.isArray(node.cards) && node.cards.length > 0) {
@@ -259,13 +301,20 @@ export function transformBooks(
         for (const sc of node.cards) {
           const guid = hash(`${book.slug}:${sc.Card_ID}`);
           const prior = existingNotesByGuid.get(guid);
-          const note = buildNote(sc, guid, prior, noteType.id, now);
+          const where = `book "${book.slug}" card ${sc.Card_ID}`;
+          const noteType = sc.noteType == null ? bookNoteType : resolveNoteType(sc.noteType, where);
+          const fields = buildFields(sc, noteType.id, where);
+          const note = buildNote(guid, prior, noteType.id, fields, now);
           notes.push(note);
 
-          for (const ord of ords) {
+          // A template can pin its cards to a fixed deck (e.g. Listening),
+          // overriding the book's ancestor-path deck; re-applied on every import so
+          // a card stays put even if it was ever created before this rule existed.
+          for (const template of noteType.templates) {
+            const ord = template.ord;
             const cardId = `c${guid}-${ord}`;
             const priorCard = existingCardsById.get(cardId);
-            const cardDeckId = templateByOrd.get(ord)?.deckId ?? deckId;
+            const cardDeckId = template.deckId ?? deckId;
             cards.push(
               buildCard(cardId, priorCard, note.id, cardDeckId, ord, now, newCardPosition),
             );

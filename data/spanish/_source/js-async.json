@@ -1,0 +1,258 @@
+{
+  "Menu_ID": 1255741761,
+  "MenuTitle": "JavaScript::Async",
+  "language": "Spanish",
+  "noteType": "basic",
+  "children": [
+    {
+      "Menu_ID": 1255741762,
+      "MenuTitle": "Flashcards: Study Mode",
+      "DeckType": "Flashcards: Study Mode",
+      "cards": [
+        {
+          "Card_ID": 61173901472163,
+          "SideA": "What problem do promises solve compared with plain callbacks?",
+          "SideB": "Callbacks nest and scatter error handling, and you can&#x27;t return a result. A promise is a value-in-the-future you can return, chain with .then, and handle errors for in one place with .catch. It also makes combining async work (Promise.all) straightforward.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 64280665069736,
+          "SideA": "What is &quot;callback hell&quot; and what are two ways out of it?",
+          "SideB": "Deeply nested callbacks, each depending on the previous result, with error handling repeated at every level. Ways out: promise chains (flat .then), async/await (reads like sync code), or splitting into named functions.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 115281186874701,
+          "SideA": "What are the three states of a promise, and what does &quot;settled&quot; mean?",
+          "SideB": "pending, fulfilled, rejected. Settled = no longer pending (fulfilled or rejected). A settled promise never changes state or value again.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 229134709652839,
+          "SideA": "JavaScript runs on one thread. How can it do async work at all?",
+          "SideB": "The thread only runs JS. Timers, network and I/O are done by the host (browser/Node), which queues a callback when finished. The event loop runs those callbacks when the call stack is empty.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 18154875396457,
+          "SideA": "Describe the event loop: what are the call stack, task queue and microtask queue, and what does the loop do each turn?",
+          "SideB": "Call stack: the JS currently running. Task queue: callbacks from timers, I/O, events. Microtask queue: promise reactions (.then/.catch/await continuations), queueMicrotask. Each turn: run one task to completion, then drain ALL microtasks, then render/next task.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 225342186243995,
+          "SideA": "Which goes first when the stack empties: a microtask or a task (e.g. setTimeout callback)? Why does it matter?",
+          "SideB": "Microtasks, always, and the whole microtask queue drains before the next task. So a .then always runs before a setTimeout(fn, 0), and a chain of microtasks that keeps queueing more can starve timers and rendering.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 97080948049043,
+          "SideA": "Why isn&#x27;t setTimeout(fn, 0) immediate?",
+          "SideB": "It only queues fn as a task after at least the delay. fn still waits for the current code to finish and for all microtasks to drain. The delay is a minimum, not a guarantee, and a long synchronous loop delays it further.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 96120903239507,
+          "SideA": "Is the function passed to new Promise(executor) run synchronously or asynchronously?",
+          "SideB": "Synchronously, immediately, on construction. Only the .then/.catch callbacks are deferred (as microtasks).",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 190866267282777,
+          "SideA": "What does .then() return, and what happens to the next promise if the callback returns a value, returns a promise, or throws?",
+          "SideB": "A new promise. Return a value: it fulfills with that value. Return a promise: it adopts that promise&#x27;s outcome. Throw: it rejects with the error. That&#x27;s what makes chaining work.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 200006056280708,
+          "SideA": "What does `await x` actually do?",
+          "SideB": "Pauses the async function, wraps x in a promise if needed, and schedules the rest of the function as a microtask continuation when it settles. It doesn&#x27;t block the thread; other code runs meanwhile. A rejection becomes a thrown error at the await.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 188762311345304,
+          "SideA": "What does an async function always return, and what happens if it throws?",
+          "SideB": "Always a promise. A returned value fulfills it; a thrown error rejects it (the caller must await/.catch it, or it becomes an unhandled rejection).",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 165521890547331,
+          "SideA": "Predict the output order:<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>console.log(&#x27;A&#x27;);\nsetTimeout(() =&gt; console.log(&#x27;B&#x27;), 0);\nPromise.resolve().then(() =&gt; console.log(&#x27;C&#x27;));\nconsole.log(&#x27;D&#x27;);</code></pre>",
+          "SideB": "A, D, C, B<br>Sync code first (A, D). Then the microtask (C). Then the timer task (B).",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 8218376454198,
+          "SideA": "Predict the output order:<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>async function f() {\n  console.log(&#x27;1&#x27;);\n  await null;\n  console.log(&#x27;2&#x27;);\n}\nconsole.log(&#x27;0&#x27;);\nf();\nconsole.log(&#x27;3&#x27;);</code></pre>",
+          "SideB": "0, 1, 3, 2<br>f() runs synchronously up to the first await (prints 1). The rest of f is a microtask, so 3 prints before 2.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 245723847611002,
+          "SideA": "Predict the output order:<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>setTimeout(() =&gt; console.log(&#x27;timeout&#x27;), 0);\nPromise.resolve().then(() =&gt; {\n  console.log(&#x27;p1&#x27;);\n  Promise.resolve().then(() =&gt; console.log(&#x27;p2&#x27;));\n});</code></pre>",
+          "SideB": "p1, p2, timeout<br>A microtask queued from inside a microtask still runs before the next task, because the microtask queue drains fully first.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 68437201748174,
+          "SideA": "Predict the output order:<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>new Promise((resolve) =&gt; {\n  console.log(&#x27;1&#x27;);\n  resolve();\n  console.log(&#x27;2&#x27;);\n}).then(() =&gt; console.log(&#x27;3&#x27;));\nconsole.log(&#x27;4&#x27;);</code></pre>",
+          "SideB": "1, 2, 4, 3<br>The executor runs synchronously (1, 2, even after resolve()). The .then callback is a microtask, so 4 comes first.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 190736701267655,
+          "SideA": "Predict the output order:<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>[1, 2, 3].forEach(async (n) =&gt; {\n  await null;\n  console.log(n);\n});\nconsole.log(&#x27;done&#x27;);</code></pre>",
+          "SideB": "done, 1, 2, 3<br>forEach ignores the promises the async callbacks return, so it doesn&#x27;t wait. Use for...of with await (sequential) or await Promise.all(arr.map(...)) (parallel).",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 195167232952664,
+          "SideA": "What does this log?<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>Promise.reject(new Error(&#x27;x&#x27;))\n  .catch(() =&gt; 1)\n  .then((v) =&gt; console.log(v));</code></pre>",
+          "SideB": "1<br>.catch handles the rejection and returns 1, so the chain continues in the fulfilled state with 1.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 62183361960751,
+          "SideA": "What does this log?<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>Promise.resolve(1)\n  .then((v) =&gt; { v + 1; })\n  .then((v) =&gt; console.log(v));</code></pre>",
+          "SideB": "undefined<br>The callback has braces but no return, so it returns undefined. Classic bug: forgetting to return inside a .then chain.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 265414714988147,
+          "SideA": "What does this log?<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>Promise.all([Promise.resolve(1), Promise.reject(&#x27;no&#x27;), Promise.resolve(3)])\n  .then((r) =&gt; console.log(&#x27;ok&#x27;, r))\n  .catch((e) =&gt; console.log(&#x27;fail&#x27;, e));</code></pre>",
+          "SideB": "fail no<br>Promise.all rejects as soon as any input rejects, with that reason. The other results are discarded (the other promises still run).",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 193535836273158,
+          "SideA": "What does this log?<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>Promise.allSettled([Promise.resolve(1), Promise.reject(&#x27;no&#x27;)])\n  .then((r) =&gt; console.log(JSON.stringify(r)));</code></pre>",
+          "SideB": "[{&quot;status&quot;:&quot;fulfilled&quot;,&quot;value&quot;:1},{&quot;status&quot;:&quot;rejected&quot;,&quot;reason&quot;:&quot;no&quot;}]<br>allSettled never rejects. It waits for everything and reports each outcome.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 62677423367574,
+          "SideA": "What does this log?<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>const p = Promise.race([\n  new Promise((r) =&gt; setTimeout(() =&gt; r(&#x27;slow&#x27;), 50)),\n  new Promise((_, rej) =&gt; setTimeout(() =&gt; rej(new Error(&#x27;fast fail&#x27;)), 10)),\n]);\np.then((v) =&gt; console.log(&#x27;ok&#x27;, v)).catch((e) =&gt; console.log(&#x27;err&#x27;, e.message));</code></pre>",
+          "SideB": "err fast fail<br>race adopts whichever input SETTLES first, fulfilled or rejected. Here the rejection at 10ms beats the fulfillment at 50ms.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 76448211541583,
+          "SideA": "What does this log, and why?<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>const wait = (ms) =&gt; new Promise((r) =&gt; setTimeout(r, ms));\nawait Promise.all([300, 100, 200].map(async (ms) =&gt; {\n  await wait(ms);\n  console.log(ms);\n}));</code></pre>",
+          "SideB": "100, 200, 300<br>All three start immediately and run concurrently, so they finish in order of delay, not array order. Total time is ~300ms, not 600.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 171139211937030,
+          "SideA": "Promise.all vs allSettled vs race vs any: what does each do and when do you pick it?",
+          "SideB": "all: every one must succeed, rejects on first failure (fetch several things you all need). allSettled: wait for all, never rejects (partial results OK). race: first to settle, success or failure (timeouts). any: first to FULFILL, rejects only if all reject (fastest of several mirrors).",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 55941392799879,
+          "SideA": "Two independent requests: `await a(); await b();` vs `await Promise.all([a(), b()])`. What&#x27;s the difference?",
+          "SideB": "The first is sequential: b doesn&#x27;t start until a finishes, so time = a + b. The second starts both at once, so time = max(a, b). Only run sequentially if b depends on a&#x27;s result.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 175311629889075,
+          "SideA": "Why doesn&#x27;t this catch the error, and how do you fix it?<pre style=\"text-align:left;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.8em;background:#f4f4f5;padding:0.6em 0.8em;border-radius:6px;overflow-x:auto;margin:0.6em 0\"><code>try {\n  fetchUser();   // returns a rejecting promise\n} catch (e) { /* ... */ }</code></pre>",
+          "SideB": "try/catch only catches synchronous throws and awaited rejections. Without await the rejection happens later, outside the try. Fix: `await fetchUser()` inside the try, or `.catch()` on the promise.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 61895506755254,
+          "SideA": "What is an unhandled promise rejection and why is it dangerous?",
+          "SideB": "A promise rejects and nothing attached a .catch/await handler. Browsers log it; Node (15+) terminates the process by default. Always return/await promises, or end the chain with .catch.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        },
+        {
+          "Card_ID": 156968173184028,
+          "SideA": "Does a long synchronous loop block timers and clicks? Why?",
+          "SideB": "Yes. One thread: callbacks only run when the call stack is empty, so a long synchronous task delays timers, event handlers and rendering (the page freezes). Fix: split the work into chunks, or move it to a Web Worker.",
+          "SideAAudio": null,
+          "SideBAudio": null,
+          "SideAImage": null,
+          "SideBImage": null
+        }
+      ]
+    }
+  ]
+}
