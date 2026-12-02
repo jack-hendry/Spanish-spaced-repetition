@@ -259,6 +259,8 @@ Spanish output is byte-identical to before (ZERO-DIFF on 3,638 notes).
 - **L-035** — A revert-and-retest one-liner that silently fails to revert reports the new code as green; prove the swap happened before reading the result.
 - **L-036** — The worktree sandbox refuses any shell command with a `/source` or `'source'` token; never plan a path or argument named `source`.
 - **L-037** — A worktree with no `node_modules` silently resolves the main checkout's; a green server suite there proves nothing about this worktree's deps.
+- **L-038** — Archiving a spec and pushing is not shipping it: spec 027 sat on a pushed branch with no PR until a Stop hook (`require-pr-after-archive.sh`) was added to block that state.
+- **L-039** — A worktree session refuses any compound `git` command (`;`, pipes, `$PWD`, `PIPESTATUS`); issue plain, single `git` calls (kin to L-036).
 
 ## Quick Tasks
 

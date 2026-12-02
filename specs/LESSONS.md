@@ -1040,3 +1040,38 @@ could have drifted from this branch's `package-lock.json`. The rule: **run
 `npm ci` in a fresh worktree before the first test-bearing step**, and treat a
 missing root `node_modules` as a setup gap, not a pass. Kin to L-031: green
 output from the wrong environment is not a green gate.
+
+**L-038 — Archiving a spec and pushing is not shipping it: spec 027 sat on a
+pushed branch with no PR until a Stop hook was added to block that state.**
+(2026-12-02, `027-text-only-note-types`)
+
+The end-of-feature ritual ends with "push the archive move", and every gate
+(`clean-table-check`, prettier, eslint) runs at push time, so all of them
+passed and nothing prompted anyone to open the PR. The branch was a
+`worktree-*` branch auto-created by `EnterWorktree`, outside the usual
+named-branch flow, which is how it went unnoticed until the user asked. A
+pre-push hook cannot catch this, because the PR does not exist yet when the
+push happens, and CI cannot either, because it only starts once a PR exists.
+The fix is a Claude Code Stop hook, `.claude/hooks/require-pr-after-archive.sh`:
+if the branch adds files under `specs/archive/` relative to `origin/main` and
+`gh pr list --head <branch>` returns nothing, it blocks the turn from ending.
+It fails open when `gh` or the network is unavailable, skips `main`, and
+ignores a re-entrant firing. Its limit: it keys on the archive move, so a
+branch with other work and no archive is not covered. Opening the PR is still
+an outward-facing action, so the hook tells Claude to do it, and the user's
+go-ahead is still needed.
+
+**L-039 — A worktree session refuses any compound `git` command (`;`, pipes,
+`$PWD`, `PIPESTATUS`); issue plain, single `git` calls.** (2026-12-02,
+`027-text-only-note-types`)
+
+In a session isolated under `.claude/worktrees/`, the harness only allows a
+`git` call it can prove stays inside that worktree. Three of my calls were
+refused with "too complex to verify": a chained hook-install command, a
+`git switch` plus `git branch -D` test, and a `git ls-files; …; bash -x … |
+tail; echo ${PIPESTATUS[1]}` line. The last one was mistaken for the new hook
+failing, which cost a round-trip to diagnose. The rule: **one plain `git`
+command per Bash call, no `;`, `&&`, pipes or env-var prefixes on the same
+line**, and test branch-dependent behaviour by stubbing a tool on `PATH`
+rather than switching branches. Kin to L-036: both are sandbox refusals, not
+project bugs.
