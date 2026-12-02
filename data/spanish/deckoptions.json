@@ -3,7 +3,7 @@
     "id": "opts-default",
     "name": "Default",
     "new": {
-      "perDay": 20,
+      "perDay": 0,
       "steps": [
         1,
         10
@@ -14,7 +14,7 @@
       "insertionOrder": "sequential"
     },
     "review": {
-      "perDay": 278,
+      "perDay": 100,
       "maxInterval": 36500,
       "easyBonus": 1.3,
       "intervalModifier": 1,
