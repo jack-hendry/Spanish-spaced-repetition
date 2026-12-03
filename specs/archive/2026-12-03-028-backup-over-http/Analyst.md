@@ -203,3 +203,53 @@ since 2026-12-02 18:20 UTC exist only on the Fly volume.
   write's rename could win. This affects shutdown today. The new route avoids
   it with its own method (item 5). Fixing `flushAll` itself is a separate
   Quick Task.
+
+## Acceptance (§4, verified 2026-12-03)
+
+1. ✅ Server 132 tests (was 106), web 314; build, `lint:ci`, `format:check`
+   green (Step 9). Also green: state-scripts (27/0), both hook suites, and
+   `clean-table-check` over `origin/main..HEAD`.
+2. ✅ Dispatched run **47132448919** green: `Successfully pulled 7 state files
+   from https://spanish-srs.fly.dev: updated 5, unchanged 2`. Its commit
+   `166f0b3` touches only `data/spanish/` (5 files).
+3. ✅ Byte-identity on a quiet store, route vs. `fly ssh sftp get`: `cmp`
+   silent for `cards.json` (2,898,733 B) and `revlog.ndjson` (782,753 B).
+4. ✅ `backup.yml` has no `FLY_API_TOKEN`/flyctl reference. `0wj3jnOm…`
+   revoked 2026-12-03 15:04:10 UTC. `gh secret list` shows only
+   `BACKUP_TOKEN`.
+5. ✅ Production: unauthenticated `/api/backup/cards.json` → 401; the valid
+   token on `/api/cards` → 401.
+6. ✅ Runbook rewritten, CLAUDE.md updated, AD-035 added, B-001 closed;
+   archived in PR #36.
+
+## Retrospective
+
+Ran 2026-12-03 in one session. Steps 1–9 were delegated to haiku and 10–12
+ran top-level. Every count the plan predicted came out exact: 111, 116, 132
+tests, and 21 → 27 in state-scripts. Rollout went in order, with each
+outward action approved separately. What differed from the plan:
+
+- **Step 3's "linted clean at planning time" code failed `tsc`.** The
+  installed Express types make bare `req.params.file` `string | string[]`.
+  Fixed by typing the handler `RequestHandler<{ file: string }>`, with the
+  body unchanged. Lint and vitest were both green while `tsc` was red: a
+  fresh instance of L-003, and the reason Done-when lists the build.
+- **Step 4** teardown `delete`s `DATA_DIR` when it was unset. The copied
+  `app.integration.test.ts` pattern would set the string `"undefined"`.
+  The torn revlog is appended after `init()`, since `init()` parses every
+  revlog line.
+- **Step 5:** Prettier rewrapped `routes/backup.ts` and
+  `file-store.backup.test.ts`.
+- **Step 8:** `grep -c BACKUP_TOKEN CLAUDE.md` gave 1, not ≥ 2. Both
+  mentions sit on one line, so the check was wrong, not the edit. The runbook's
+  "DOWN" banner was cleared in Step 11.
+- **Step 10:** the dispatched backup committed to this branch, so `git pull
+  --ff-only` collided with the uncommitted local `data/spanish/` edits that
+  predated the spec. They were stashed (`pre-028 local data/spanish`), not
+  discarded (L-040).
+- **Harness:** subagents cannot edit `specs/` (by design), so the top-level
+  session set every `**Status:**` line. The delegation hook also denied a
+  top-level `git add … | tee` (a `tee` with a protected path reads as a write);
+  dropping the `tee` was enough.
+- Did the Analyst catch anything not thought of up front? Yes: the
+  `flushAll` same-file race (`## Discovered`), now an open Quick Task.

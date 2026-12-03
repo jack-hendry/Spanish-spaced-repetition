@@ -5,13 +5,11 @@ deliberately **not** linked from `CLAUDE.md` so it costs nothing per turn
 (L-017). The place you land from is the header comment in
 `.github/workflows/backup.yml`.
 
-> **STATUS — 2026-12-03: the scheduled backup is DOWN (B-001).** Fly's gateway
-> stopped accepting app-scoped tokens for token-mode WireGuard, so the old
-> `fly ssh` pull failed. The fix is spec `028-backup-over-http` (AD-035): the
-> backup now pulls over HTTPS with `BACKUP_TOKEN`, and CI holds no Fly
-> credential. Rollout (deploy, set both secrets, dispatch the workflow) is
-> Step 10 of that spec. Until it is confirmed green, treat the backup as not
-> running.
+> **STATUS — 2026-12-03: the scheduled backup is running again (B-001
+> closed).** It pulls over HTTPS with `BACKUP_TOKEN` (AD-035), and CI holds no
+> Fly credential. First green run: 47132448919, byte-identical to the volume
+> for `cards.json` and `revlog.ndjson`. Scheduled runs on `main` stay red until
+> spec 028's PR merges, because `main` still carries the old workflow.
 >
 > **The restore path works, and has been proven at production scale.**
 > `tools/push-fly-state.sh --yes` restored all 7 state files (3,638 notes /
@@ -177,7 +175,7 @@ fly volumes snapshots list vol_vjyq28pjgdn335xv
 
 ## Related
 
-- `specs/028-backup-over-http/` — the spec that replaced the `fly ssh` pull
+- `specs/archive/2026-12-03-028-backup-over-http/` — the spec that replaced the `fly ssh` pull
   with `BACKUP_TOKEN` over HTTP (AD-035, B-001)
 - `specs/archive/2026-09-18-022-backup-and-restore/` — the spec that built the
   original backup and restore path
