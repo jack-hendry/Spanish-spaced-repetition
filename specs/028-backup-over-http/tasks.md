@@ -45,7 +45,7 @@ Decisions made at planning time (do not reopen them in a step):
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done
 
 **Files**
 
@@ -101,7 +101,7 @@ actual count. Do not fix unrelated failures.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done
 
 **Depends on:** none (shares no file with Step 1)
 
@@ -182,7 +182,7 @@ described, STOP and report — the store changed since planning.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done — deviation: return type is `RequestHandler<{ file: string }>` (installed Express types make bare `req.params.file` `string | string[]`, failing `tsc`); route body unchanged.
 
 **Depends on:** Step 1 — reads `config.backupToken`; Step 2 — calls `store.readForBackup` and imports `StoreFileKey`
 
@@ -289,7 +289,7 @@ Step 1 or 2 did not land.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done — 16/16; teardown `delete`s `DATA_DIR` when it was unset (the copied pattern would set the string `"undefined"`).
 
 **Depends on:** Step 3 — exercises the mounted route
 
@@ -348,7 +348,7 @@ changing the limiter.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done — 132 tests; build, lint, format green (Prettier rewrapped `routes/backup.ts` and `file-store.backup.test.ts`).
 
 **Depends on:** Steps 1–4
 
@@ -376,7 +376,7 @@ the list above.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done — state-scripts suite 21 → 27 passed, 0 failed.
 
 **Files**
 
@@ -461,7 +461,7 @@ retries: report it rather than removing `--retry`.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done
 
 **Depends on:** Step 6 — the workflow now runs the curl-based script
 
@@ -503,7 +503,7 @@ retries: report it rather than removing `--retry`.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done — `BACKUP_TOKEN` is 2 occurrences on one CLAUDE.md line (`grep -c` counts 1). Runbook's "STATUS: DOWN (B-001)" banner must be cleared in Step 11. Markdown files were already Prettier-dirty at HEAD and are outside `format:check`; left as is.
 
 **Depends on:** Steps 6–7 — the runbook describes what they built
 
@@ -578,7 +578,7 @@ Bearer` to `GET /api/backup/:file`.
 
 **Model:** haiku
 
-**Status:** not started
+**Status:** done — server 132, web 314; build/lint/format, state-scripts (27/0), both hook suites, clean-table-check all green; local e2e `cmp` silent, unauthenticated → 401; `data/spanish/` unchanged.
 
 **Depends on:** Steps 1–8
 
@@ -618,7 +618,7 @@ Report the failing command and output. Do not proceed to Step 10.
 
 **Model:** top-level
 
-**Status:** not started
+**Status:** in progress — item 1 (commit, push, draft PR)
 
 **Depends on:** Step 9 green
 

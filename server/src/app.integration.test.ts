@@ -52,6 +52,7 @@ describe('hardened app', () => {
       port: 0,
       authUser: 'u',
       authPassword: 'p',
+      backupToken: null,
       staticDir: null,
       bodyLimit: '2mb',
     };
@@ -191,6 +192,7 @@ describe('dev app', () => {
       port: 0,
       authUser: '',
       authPassword: '',
+      backupToken: null,
       staticDir: null,
       bodyLimit: '2mb',
     };

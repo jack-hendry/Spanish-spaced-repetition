@@ -193,6 +193,20 @@ import. `runImport` refuses to write when the store's `notetypes.json` lacks a
 note type the import resolved, because that file is seeded only when absent.
 Spanish output is byte-identical to before (ZERO-DIFF on 3,638 notes).
 
+**AD-035 — The backup pulls over HTTPS with a route-scoped bearer token;
+CI holds no Fly credential.** (`specs/028-backup-over-http`, Q1/Q2,
+2026-12-03; amends AD-028)
+`GET /api/backup/:file` serves the seven store files to a `BACKUP_TOKEN`
+bearer. It is a second auth mechanism beside basic auth, deliberately
+narrow: mounted after the rate limiters and before `basicAuth`, required in
+dev too, the token accepted on that route only and Basic never accepted on
+it. Every refusal before the allowlist is the same 401, so an unset token
+is indistinguishable from a wrong one. `/api/health` stays the only
+anonymous route (AD-015 intact). Why: on 2026-12-03 Fly's gateway stopped
+accepting app-scoped tokens for `fly ssh` (B-001), and the backup's
+transport was a vendor path we did not own. No expiry; rotate on
+suspicion. Restore (`push-fly-state.sh`) stays on the human's `fly` login.
+
 ## Blockers
 
 **B-001 — Scheduled backup down since 2026-12-03 00:40 UTC.** (open, 2026-12-03)

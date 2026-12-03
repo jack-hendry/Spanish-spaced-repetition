@@ -76,4 +76,28 @@ describe('loadConfig', () => {
     });
     expect(hardenedConfig.allowEmptyStore).toBe(true);
   });
+
+  const creds = { AUTH_USER: 'testuser', AUTH_PASSWORD: 'testpass' };
+
+  it('BACKUP_TOKEN unset → backupToken is null', () => {
+    expect(loadConfig(creds).backupToken).toBeNull();
+  });
+
+  it('BACKUP_TOKEN empty or whitespace → backupToken is null', () => {
+    expect(loadConfig({ ...creds, BACKUP_TOKEN: '' }).backupToken).toBeNull();
+    expect(loadConfig({ ...creds, BACKUP_TOKEN: '   ' }).backupToken).toBeNull();
+  });
+
+  it('BACKUP_TOKEN of 31 chars throws ConfigError when hardened', () => {
+    expect(() => loadConfig({ ...creds, BACKUP_TOKEN: 'a'.repeat(31) })).toThrow(ConfigError);
+  });
+
+  it('BACKUP_TOKEN of 32 chars round-trips', () => {
+    expect(loadConfig({ ...creds, BACKUP_TOKEN: 'a'.repeat(32) }).backupToken).toBe('a'.repeat(32));
+  });
+
+  it('short BACKUP_TOKEN is allowed in dev mode', () => {
+    const config = loadConfig({ DEV_MODE: '1', BACKUP_TOKEN: 'short' });
+    expect(config.backupToken).toBe('short');
+  });
 });

@@ -2,22 +2,18 @@
 
 set -euo pipefail
 
-# Pull scheduling state from Fly.io to local data directory
-# Usage: pull-fly-state.sh [--app <app-name>] [<destination-dir>]
-# Default app name: spanish-srs
+# Pull scheduling state from Fly.io over HTTPS to local data directory
+# Usage: BACKUP_TOKEN=... pull-fly-state.sh [<destination-dir>]
+# Env: BACKUP_TOKEN (required), BACKUP_URL (default https://spanish-srs.fly.dev)
 # Default destination: data/spanish
 
-APP_NAME="spanish-srs"
+BACKUP_URL="${BACKUP_URL:-https://spanish-srs.fly.dev}"
 DEST_DIR="data/spanish"
 POSITIONAL_ARGS=0
 
 # Parse options
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --app)
-      APP_NAME="$2"
-      shift 2
-      ;;
     -*)
       echo "Error: Unknown option '$1'" >&2
       exit 1
@@ -33,6 +29,15 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ "$BACKUP_URL" != https://* ]]; then
+  echo "Error: BACKUP_URL must start with https:// (got '$BACKUP_URL')" >&2
+  exit 1
+fi
+if [[ -z "${BACKUP_TOKEN:-}" ]]; then
+  echo "Error: BACKUP_TOKEN is not set" >&2
+  exit 1
+fi
 
 # Files to pull from Fly volume
 declare -a FILES=(
@@ -58,13 +63,14 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 
 # Download all files to staging directory
 for file in "${FILES[@]}"; do
-  remote_path="/data/spanish/$file"
   local_path="$STAGE_DIR/$file"
 
-  fly ssh sftp get "$remote_path" "$local_path" \
-    --app "$APP_NAME" \
+  printf 'Authorization: Bearer %s\n' "$BACKUP_TOKEN" \
+    | curl -fsS --proto =https --max-time 60 \
+        --retry 3 --retry-delay 5 --retry-max-time 120 --retry-connrefused \
+        -H @- -o "$local_path" "$BACKUP_URL/api/backup/$file" \
     || {
-      echo "Error: Failed to download $file from Fly volume" >&2
+      echo "Error: Failed to download $file from $BACKUP_URL" >&2
       exit 1
     }
 done
@@ -96,6 +102,13 @@ for file in collection.json notetypes.json decks.json deckoptions.json notes.jso
   fi
 done
 
+if command -v node &>/dev/null; then
+  if ! node -e "require('fs').readFileSync('$STAGE_DIR/revlog.ndjson','utf8').split('\n').filter(l=>l.trim()).forEach(l=>JSON.parse(l))" 2>/dev/null; then
+    echo "Error: File revlog.ndjson has a line that is not valid JSON" >&2
+    exit 1
+  fi
+fi
+
 # Count updates vs unchanged files
 updated=0
 unchanged=0
@@ -111,4 +124,4 @@ for file in "${FILES[@]}"; do
 done
 
 # Print summary of what changed
-echo "Successfully pulled ${#FILES[@]} state files from Fly app '$APP_NAME': updated $updated, unchanged $unchanged"
+echo "Successfully pulled ${#FILES[@]} state files from $BACKUP_URL: updated $updated, unchanged $unchanged"

@@ -79,6 +79,28 @@ rc=$?
 check "two positional args exits 1" "1" "$rc"
 check_output "two positional args error message" "Only one positional argument" "$output"
 
+# Case 2b: non-https BACKUP_URL is refused before any network call
+fixture2b="$T/fx2b"
+output=$(BACKUP_URL=http://example.com BACKUP_TOKEN=x "$PULL_SCRIPT" "$fixture2b" 2>&1)
+rc=$?
+check "non-https BACKUP_URL exits 1" "1" "$rc"
+check_output "non-https BACKUP_URL error message" "must start with https://" "$output"
+
+# Case 2c: missing BACKUP_TOKEN is refused
+fixture2c="$T/fx2c"
+output=$(env -u BACKUP_TOKEN "$PULL_SCRIPT" "$fixture2c" 2>&1)
+rc=$?
+check "unset BACKUP_TOKEN exits 1" "1" "$rc"
+check_output "unset BACKUP_TOKEN error message" "BACKUP_TOKEN is not set" "$output"
+
+# Case 2d: connection refused must fail cleanly and never print the token
+# (curl retries the refused connection, so this takes about 15s)
+fixture2d="$T/fx2d"
+output=$(BACKUP_TOKEN=secret-xyz BACKUP_URL=https://127.0.0.1:9 "$PULL_SCRIPT" "$fixture2d" 2>&1)
+rc=$?
+check "unreachable BACKUP_URL exits 1" "1" "$rc"
+check_output_not "token not echoed on download failure" "secret-xyz" "$output"
+
 # ===== PUSH-FLY-STATE.SH VALIDATION & DRY-RUN TESTS =====
 
 echo ""
