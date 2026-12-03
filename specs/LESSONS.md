@@ -1075,3 +1075,19 @@ command per Bash call, no `;`, `&&`, pipes or env-var prefixes on the same
 line**, and test branch-dependent behaviour by stubbing a tool on `PATH`
 rather than switching branches. Kin to L-036: both are sandbox refusals, not
 project bugs.
+
+**L-040 — A rollout that runs a data-committing workflow on the feature branch
+collides with uncommitted `data/spanish/`; set it aside before dispatching.**
+(2026-12-03, `028-backup-over-http`)
+
+Spec 028 rolled out from its feature branch, so its dispatched `backup.yml`
+run committed fresh production data to that branch. The plan's next move,
+`git pull --ff-only`, assumed a clean `data/spanish/`. But the tree carried
+uncommitted edits to `cards.json` and `collection.json` from before the spec
+(L-002 forbids discarding them), and the backup commit touched both, so the
+pull would have been refused mid-rollout. It cost one unplanned question to the
+human, and the edits were stashed, not lost. The rule: when a plan dispatches a
+workflow that pushes `data/spanish/` commits to the working branch, its step
+must first record `git status --short -- data/spanish/` and name what happens to
+any edits there (stash, patch file, or commit), **before** the dispatch, not
+after the pull fails.

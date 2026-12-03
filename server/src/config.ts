@@ -17,6 +17,8 @@ export interface ServerConfig {
   port: number;
   authUser: string;
   authPassword: string;
+  /** Bearer token for GET /api/backup/:file only (spec 028). Null = unset, and the route then refuses everyone. */
+  backupToken: string | null;
   /** Built Angular app to serve, or null if it hasn't been built. */
   staticDir: string | null;
   /** Max JSON body. Sized for the ~311KB /collection/resume payload. */
@@ -43,6 +45,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     );
   }
 
+  const rawBackupToken = (env.BACKUP_TOKEN ?? '').trim();
+  const backupToken = rawBackupToken === '' ? null : rawBackupToken;
+  // A short token is a typo or a placeholder, never a real secret.
+  if (hardened && backupToken !== null && backupToken.length < 32) {
+    throw new ConfigError('BACKUP_TOKEN must be at least 32 characters when set.');
+  }
+
   const built = join(repoRoot, 'web', 'dist', 'web', 'browser');
 
   return {
@@ -50,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     port: Number(env.PORT ?? 3000),
     authUser,
     authPassword,
+    backupToken,
     staticDir: existsSync(built) ? built : null,
     bodyLimit: env.BODY_LIMIT ?? '2mb',
     allowEmptyStore,

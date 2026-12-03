@@ -92,6 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./.claude/hooks/enforce-haiku-tasks.test.sh
+      - run: ./.claude/hooks/block-spec-work-on-main.test.sh
       # Gate 5 of the clean-table check is the only gate that reads inside a
       # file rather than judging it by path and size, so its regressions are
       # invisible to clean-table-gate, which only ever runs the script against

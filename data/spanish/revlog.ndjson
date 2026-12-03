@@ -4070,3 +4070,5 @@
 {"id":"r1796217552748-dbc1r7","cardId":"ca25cc8444a4a6cf2-0","reviewedAt":1796217552748,"button":2,"type":"review","interval":14,"lastInterval":12,"factorOrStability":2150,"timeMs":9280}
 {"id":"r1796217566845-0b8rhg","cardId":"c0e0f814f194d32bd-0","reviewedAt":1796217566845,"button":1,"type":"review","interval":0.006944444444444444,"lastInterval":12,"factorOrStability":2100,"timeMs":14095}
 {"id":"r1796217585451-5g3snq","cardId":"c0e3d4e0260637adc-0","reviewedAt":1796217585451,"button":1,"type":"review","interval":0.006944444444444444,"lastInterval":10,"factorOrStability":2150,"timeMs":18603}
+{"id":"r1796242234122-ev9laa","cardId":"c53865f7778250e92-0","reviewedAt":1796242234122,"button":1,"type":"relearn","interval":0.006944444444444444,"lastInterval":1,"factorOrStability":2100,"timeMs":10986}
+{"id":"r1796242258586-hnsecs","cardId":"ce4e640c6c493402e-0","reviewedAt":1796242258586,"button":3,"type":"relearn","interval":1,"lastInterval":1,"factorOrStability":2100,"timeMs":24446}

@@ -31,6 +31,9 @@ interface FileNames {
   revlog: string;
 }
 
+/** A file the store owns, by key. */
+export type StoreFileKey = keyof FileNames;
+
 const FILES: FileNames = {
   collection: 'collection.json',
   notetypes: 'notetypes.json',
@@ -238,6 +241,34 @@ export class FileStore {
       await inFlightWrite;
     }
     await this.flush('cards');
+  }
+
+  /**
+   * The on-disk bytes of one store file, for the backup route (spec 028).
+   * First lands any pending debounced write and awaits an in-flight one, so
+   * the bytes are at least as new as the last mutation. A torn trailing
+   * revlog line (an append racing this read) is trimmed, never served.
+   * Null if the file does not exist yet.
+   */
+  async readForBackup(key: StoreFileKey): Promise<Buffer | null> {
+    if (key !== 'revlog') {
+      const pending = this.pending.get(key);
+      if (pending) {
+        clearTimeout(pending);
+        this.pending.delete(key);
+        const inFlightWrite = this.inFlight.get(key);
+        if (inFlightWrite) await inFlightWrite;
+        await this.flush(key);
+      } else {
+        const inFlightWrite = this.inFlight.get(key);
+        if (inFlightWrite) await inFlightWrite;
+      }
+    }
+    const path = this.path(key);
+    if (!existsSync(path)) return null;
+    const bytes = await readFile(path);
+    if (key !== 'revlog') return bytes;
+    return bytes.subarray(0, bytes.lastIndexOf(0x0a) + 1);
   }
 
   /** Replace the entire collection content (used by the importer). */

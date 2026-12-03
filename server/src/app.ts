@@ -12,6 +12,7 @@ import type { RequestHandler } from 'express';
 import type { ServerConfig } from './config.js';
 import { basicAuth } from './middleware/auth.js';
 import { dataDir } from './paths.js';
+import { backupRoute } from './routes/backup.js';
 import { buildRouter } from './routes/index.js';
 import type { FileStore } from './store/file-store.js';
 
@@ -37,6 +38,7 @@ const forceHttps: RequestHandler = (req, res, next) => {
 export function createApp(store: FileStore, config: ServerConfig): express.Express {
   const app = express();
   app.set('trust proxy', 1);
+  const backup = backupRoute(store, config.backupToken);
 
   // ANONYMOUS BY DESIGN, and the only such route. Fly's HTTP health check
   // cannot authenticate. Never extend this to report store contents.
@@ -86,10 +88,14 @@ export function createApp(store: FileStore, config: ServerConfig): express.Expre
         legacyHeaders: false,
       }),
     );
+    // After both limiters (failures count), before basicAuth (spec 028).
+    app.all('/api/backup/:file', backup);
     app.use(basicAuth(config.authUser, config.authPassword));
   } else {
     // Dev only: the Angular dev server on :4200 is a different origin.
     app.use(cors());
+    // Dev too: the backup route is never open unauthenticated (spec 028).
+    app.all('/api/backup/:file', backup);
   }
 
   // AFTER auth, deliberately: an anonymous request never gets a body parsed.

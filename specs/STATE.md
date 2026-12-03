@@ -129,30 +129,7 @@ code keeps the decision, nobody keeps the reason. So, in order:
 
 **AD-028 — The backup workflow wakes production with an anonymous HTTP request and never stops it; CI's Fly token holds no machine permission.** → moved to `STATE-ARCHIVE.md`
 
-**AD-029 — The review outbox persists to `localStorage` (not IndexedDB) for
-its synchronous write, and FIFO with one in-flight op is a correctness
-requirement, not an ordering nicety.** (`specs/archive/2026-10-11-023-review-
-outbox`, D2/D4, 2026-09-18/2026-10-11; closes Phase 3 of
-`specs/011-mobile-remote-access/ROADMAP.md`)
-`OutboxService.enqueue()` must persist **before it returns**, synchronously,
-so a tab killed the instant after a card is rated still has the op on disk —
-an `IndexedDB` write is asynchronous and cannot give that guarantee without
-also blocking on it, which defeats the point of a non-blocking `rate()`
-(D3). FIFO with a single in-flight request is required because an outbox op
-carries an *absolute* card state (post-scheduling `due`/`interval`/`ease`),
-not a delta — replaying two ops for the same card out of order resurrects the
-older state. `RevlogEntry.id` doubles as the op id so the client's queue key
-and the server's dedupe key (`FileStore.appendRevlog`, A3) are the same value
-by construction.
-A5 (the study route refusing to start with pending ops) took two tries to
-land safely: a `drain()` coalescing branch that bypassed its own scheduled
-backoff, then — found only by a second round of manual re-verification with
-temporary console instrumentation — an unrelated `this`-binding crash in
-`getRetryDelay()` (extracting `HttpHeaders.get` into a bare variable detaches
-it from `this`) that silently rejected the promise `Review.init()`
-unconditionally awaited. Neither was caught by the existing test suite because
-every mocked error used a plain object for `headers`, never a real
-`HttpHeaders` instance — see L-029.
+**AD-029 — The review outbox persists to `localStorage` (not IndexedDB) for its synchronous write, and FIFO with one in-flight op is a correctness requirement, not an ordering nicety.** → moved to `STATE-ARCHIVE.md`
 
 **AD-030 — Phase 4's staleness token is an explicit `card.rev` (the
 `RevlogEntry.id` that produced the state), not `card.modified` and not a
@@ -216,9 +193,29 @@ import. `runImport` refuses to write when the store's `notetypes.json` lacks a
 note type the import resolved, because that file is seeded only when absent.
 Spanish output is byte-identical to before (ZERO-DIFF on 3,638 notes).
 
+**AD-035 — The backup pulls over HTTPS with a route-scoped bearer token;
+CI holds no Fly credential.** (`specs/archive/2026-12-03-028-backup-over-http`, Q1/Q2,
+2026-12-03; amends AD-028)
+`GET /api/backup/:file` serves the seven store files to a `BACKUP_TOKEN`
+bearer. It is a second auth mechanism beside basic auth, deliberately
+narrow: mounted after the rate limiters and before `basicAuth`, required in
+dev too, the token accepted on that route only and Basic never accepted on
+it. Every refusal before the allowlist is the same 401, so an unset token
+is indistinguishable from a wrong one. `/api/health` stays the only
+anonymous route (AD-015 intact). Why: on 2026-12-03 Fly's gateway stopped
+accepting app-scoped tokens for `fly ssh` (B-001), and the backup's
+transport was a vendor path we did not own. No expiry; rotate on
+suspicion. Restore (`push-fly-state.sh`) stays on the human's `fly` login.
+
 ## Blockers
 
-(none open)
+**B-001 — Scheduled backup down since 2026-12-03 00:40 UTC.** (closed 2026-12-03, run 47132448919, AD-035)
+Fly's gateway now rejects app-scoped tokens for token-mode WireGuard
+(`token not authorized for wireguard access`), so `fly ssh sftp` in
+`pull-fly-state.sh` fails. A fresh `ssh` token fails the same way, so rotating
+does not help. Interactive login still works. Fix: `specs/archive/2026-12-03-028-backup-over-http`.
+The backup now pulls over HTTPS with `BACKUP_TOKEN`; the old `ssh` token is
+revoked and `FLY_API_TOKEN` deleted.
 
 ## Lessons
 
@@ -261,6 +258,7 @@ Spanish output is byte-identical to before (ZERO-DIFF on 3,638 notes).
 - **L-037** — A worktree with no `node_modules` silently resolves the main checkout's; a green server suite there proves nothing about this worktree's deps.
 - **L-038** — Archiving a spec and pushing is not shipping it: spec 027 sat on a pushed branch with no PR until a Stop hook (`require-pr-after-archive.sh`) was added to block that state.
 - **L-039** — A worktree session refuses any compound `git` command (`;`, pipes, `$PWD`, `PIPESTATUS`); issue plain, single `git` calls (kin to L-036).
+- **L-040** — A rollout that runs a data-committing workflow on the feature branch collides with uncommitted `data/spanish/`; set it aside before dispatching.
 
 ## Quick Tasks
 
@@ -296,3 +294,5 @@ Spanish output is byte-identical to before (ZERO-DIFF on 3,638 notes).
 | 2026-10-18 | **Open:** a mid-drain reload also reverts a queued deck tally and `lastUnburyDay` | From spec 026's `## Discovered` (C-12). A conflict reload replaces `decks` and `collection` too, so a still-queued `PATCH /decks/:id` (daily tally) or `PATCH /collection` (`lastUnburyDay`) is reverted in the cache, and 026's acks never repair it because they apply cards only. A reverted tally lets a per-day limit overshoot; a reverted `lastUnburyDay` re-runs `unburyForNewDay`, which can un-bury a card buried earlier today. Needs deck- and collection-level ack application on the AD-033 seam. Touches the study queue: Large. |
 | 2026-10-18 | **Open:** a stalled drain after a conflict reload leaves the cards behind it pre-review | Spec 026's stated residual (C-8, `§3`). AD-033 repairs the cache only when an op acks. If the drain stalls (`waiting` offline or on `Retry-After`) after the reload but before the ops behind the conflict ack, those cards stay pre-review and can be re-served until it resumes. The fix is a different design: a pending-op overlay inside `_runLoad` that re-applies each pending op's card on top of the snapshot. It has its own cross-device trade-off. Large. |
 | 2026-10-18 | **Open:** `unsuspendCard` bypasses the outbox | From spec 026's `## Discovered` (C-11). `CollectionStore.unsuspendCard` calls `patchCard` directly, so it can reach the server before a still-queued suspend PATCH for the same card, and the server ends up suspended. Since AD-033 the cache follows the server, so the card is re-suspended locally too. Pre-existing. Route it through the outbox like `suspendCard`. Touches card state: at least Medium. |
+| 2026-12-03 | `block-spec-work-on-main.sh` PreToolUse hook | Denies Write/Edit, and Bash writes (`mkdir`/`touch`/redirect/`cp`/`mv`/`tee`/`sed -i`/`git add`), into `specs/NNN-*/` while on `main`/`master`; `specs/archive/**`, reads and other branches pass. Spec 028 had been drafted on `main`. Regression matrix `.claude/hooks/block-spec-work-on-main.test.sh` (19 cases), run in CI's `hooks` job. |
+| 2026-12-03 | **Open:** `FileStore.flushAll()` same-file race | From spec 028's `## Discovered`. `flushAll` re-flushes a pending file without first awaiting that file's in-flight write, so an older write's rename can win and land stale bytes at shutdown. The backup route avoids it via `readForBackup`, which awaits first. Fix: await `inFlight.get(key)` before each flush, like `saveCards()`. Touches persistence: at least Medium. |

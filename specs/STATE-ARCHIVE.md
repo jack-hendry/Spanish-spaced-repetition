@@ -488,6 +488,31 @@ ever wanted, the replacement is a **deploy** token (`fly tokens create deploy`),
 which must first be shown to permit `fly ssh sftp` -- the pull script depends
 on it.
 
+**AD-029 — The review outbox persists to `localStorage` (not IndexedDB) for
+its synchronous write, and FIFO with one in-flight op is a correctness
+requirement, not an ordering nicety.** (`specs/archive/2026-10-11-023-review-
+outbox`, D2/D4, 2026-09-18/2026-10-11; closes Phase 3 of
+`specs/011-mobile-remote-access/ROADMAP.md`)
+`OutboxService.enqueue()` must persist **before it returns**, synchronously,
+so a tab killed the instant after a card is rated still has the op on disk —
+an `IndexedDB` write is asynchronous and cannot give that guarantee without
+also blocking on it, which defeats the point of a non-blocking `rate()`
+(D3). FIFO with a single in-flight request is required because an outbox op
+carries an *absolute* card state (post-scheduling `due`/`interval`/`ease`),
+not a delta — replaying two ops for the same card out of order resurrects the
+older state. `RevlogEntry.id` doubles as the op id so the client's queue key
+and the server's dedupe key (`FileStore.appendRevlog`, A3) are the same value
+by construction.
+A5 (the study route refusing to start with pending ops) took two tries to
+land safely: a `drain()` coalescing branch that bypassed its own scheduled
+backoff, then — found only by a second round of manual re-verification with
+temporary console instrumentation — an unrelated `this`-binding crash in
+`getRetryDelay()` (extracting `HttpHeaders.get` into a bare variable detaches
+it from `this`) that silently rejected the promise `Review.init()`
+unconditionally awaited. Neither was caught by the existing test suite because
+every mocked error used a plain object for `headers`, never a real
+`HttpHeaders` instance — see L-029.
+
 **AD-031 — The `FileStore` in-flight-write fix shipped inside spec 024, not as
 its own spec.** (`specs/archive/2026-10-15-024-cross-device-safety` Step 8 + `## Discovered`, user
 decisions 2026-10-11 and 2026-10-14)
